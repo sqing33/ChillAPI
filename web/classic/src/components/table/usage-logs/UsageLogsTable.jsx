@@ -34,7 +34,6 @@ const LogsTable = (logsData) => {
     activePage,
     pageSize,
     logCount,
-    compactMode,
     visibleColumns,
     handlePageChange,
     handlePageSizeChange,
@@ -81,19 +80,13 @@ const LogsTable = (logsData) => {
     return getVisibleColumns();
   }, [visibleColumns, allColumns]);
 
-  const tableColumns = useMemo(() => {
-    return compactMode
-      ? visibleColumnsList.map(({ fixed, ...rest }) => rest)
-      : visibleColumnsList;
-  }, [compactMode, visibleColumnsList]);
-
   const expandRowRender = (record, index) => {
     return <Descriptions data={expandData[record.key]} />;
   };
 
   return (
     <CardTable
-      columns={tableColumns}
+      columns={visibleColumnsList}
       {...(hasExpandableRows() && {
         expandedRowRender: expandRowRender,
         expandRowByClick: true,
@@ -103,8 +96,8 @@ const LogsTable = (logsData) => {
       dataSource={logs}
       rowKey='key'
       loading={loading}
-      scroll={compactMode ? undefined : { x: 'max-content' }}
-      className='rounded-xl overflow-hidden'
+      scroll={{ x: 'max-content' }}
+      className='rounded-xl overflow-hidden table-fill-width'
       size='small'
       empty={
         <Empty

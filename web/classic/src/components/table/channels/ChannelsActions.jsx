@@ -26,7 +26,6 @@ import {
   Typography,
   Select,
 } from '@douyinfe/semi-ui';
-import CompactModeToggle from '../../common/ui/CompactModeToggle';
 import SortPriorityPopover from '../../common/ui/SortPriorityPopover';
 import { CHANNEL_SORT_APPLY_COUNT } from '../../../hooks/channels/useChannelsData';
 
@@ -56,8 +55,6 @@ const ChannelsActions = ({
   applyAllUpstreamUpdatesLoading,
   detectAllUpstreamPricing,
   detectAllUpstreamPricingLoading,
-  compactMode,
-  setCompactMode,
   sortOrder,
   reorderSortDimensions,
   setEnableBatchDelete,
@@ -266,12 +263,6 @@ const ChannelsActions = ({
             </Button>
           </Dropdown>
           )}
-
-          <CompactModeToggle
-            compactMode={compactMode}
-            setCompactMode={setCompactMode}
-            t={t}
-          />
         </div>
 
         {/* 右侧：设置开关区域 */}

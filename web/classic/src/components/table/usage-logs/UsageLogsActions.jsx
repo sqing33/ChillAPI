@@ -20,17 +20,9 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Tag, Space, Skeleton } from '@douyinfe/semi-ui';
 import { renderNumber, renderQuota } from '../../../helpers';
-import CompactModeToggle from '../../common/ui/CompactModeToggle';
 import { useMinimumLoadingTime } from '../../../hooks/common/useMinimumLoadingTime';
 
-const LogsActions = ({
-  stat,
-  loadingStat,
-  showStat,
-  compactMode,
-  setCompactMode,
-  t,
-}) => {
+const LogsActions = ({ stat, loadingStat, showStat, t }) => {
   const showSkeleton = useMinimumLoadingTime(loadingStat);
   const needSkeleton = !showStat || showSkeleton;
 
@@ -94,12 +86,6 @@ const LogsActions = ({
           </Tag>
         </Space>
       </Skeleton>
-
-      <CompactModeToggle
-        compactMode={compactMode}
-        setCompactMode={setCompactMode}
-        t={t}
-      />
     </div>
   );
 };

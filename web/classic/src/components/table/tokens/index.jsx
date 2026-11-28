@@ -370,10 +370,6 @@ function TokensPage() {
     loading,
     searching,
 
-    // Description state
-    compactMode,
-    setCompactMode,
-
     // Translation
     t,
   } = tokensData;
@@ -400,13 +396,7 @@ function TokensPage() {
 
       <CardPro
         type='type1'
-        descriptionArea={
-          <TokensDescription
-            compactMode={compactMode}
-            setCompactMode={setCompactMode}
-            t={t}
-          />
-        }
+        descriptionArea={<TokensDescription t={t} />}
         actionsArea={
           <div className='flex flex-col md:flex-row justify-between items-center gap-2 w-full'>
             <TokensActions

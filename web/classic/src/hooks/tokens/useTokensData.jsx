@@ -28,7 +28,6 @@ import {
   encodeToBase64,
 } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
-import { useTableCompactMode } from '../common/useTableCompactMode';
 import { useAutoRefresh } from '../common/useAutoRefresh';
 import { useAutoRefreshSetting } from '../common/useAutoRefreshSetting';
 import {
@@ -193,7 +192,6 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
   const [showTokenGroupManage, setShowTokenGroupManage] = useState(false);
 
   // UI state
-  const [compactMode, setCompactMode] = useTableCompactMode('tokens');
   const [showKeys, setShowKeys] = useState({});
   const [resolvedTokenKeys, setResolvedTokenKeys] = useState({});
   const [loadingTokenKeys, setLoadingTokenKeys] = useState({});
@@ -797,8 +795,6 @@ export const useTokensData = (openFluentNotification, openCCSwitchModal) => {
     closeEdit,
 
     // UI state
-    compactMode,
-    setCompactMode,
     showKeys,
     setShowKeys,
     resolvedTokenKeys,

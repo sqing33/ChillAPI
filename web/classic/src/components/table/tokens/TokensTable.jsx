@@ -33,7 +33,6 @@ const TokensTable = (tokensData) => {
     activePage,
     pageSize,
     tokenCount,
-    compactMode,
     handlePageChange,
     handlePageSizeChange,
     rowSelection,
@@ -87,26 +86,18 @@ const TokensTable = (tokensData) => {
     groupRatios,
   ]);
 
-  // 先按列设置过滤，再处理紧凑模式下的固定列
-  const tableColumns = useMemo(() => {
-    const visible = columns.filter(
-      (col) => !col.key || visibleColumns[col.key] !== false,
-    );
-    if (!compactMode) return visible;
-    return visible.map((col) => {
-      if (col.dataIndex === 'operate') {
-        const { fixed, ...rest } = col;
-        return rest;
-      }
-      return col;
-    });
-  }, [compactMode, columns, visibleColumns]);
+  // 按列设置过滤可见列
+  const tableColumns = useMemo(
+    () =>
+      columns.filter((col) => !col.key || visibleColumns[col.key] !== false),
+    [columns, visibleColumns],
+  );
 
   return (
     <CardTable
       columns={tableColumns}
       dataSource={tokens}
-      scroll={compactMode ? undefined : { x: 'max-content' }}
+      scroll={{ x: 'max-content' }}
       pagination={{
         currentPage: activePage,
         pageSize: pageSize,
@@ -130,7 +121,7 @@ const TokensTable = (tokensData) => {
           style={{ padding: 30 }}
         />
       }
-      className='rounded-xl overflow-hidden'
+      className='rounded-xl overflow-hidden table-fill-width'
       size='middle'
     />
   );

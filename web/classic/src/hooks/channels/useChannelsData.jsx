@@ -34,7 +34,6 @@ import {
   MODEL_TABLE_PAGE_SIZE,
 } from '../../constants';
 import { useIsMobile } from '../common/useIsMobile';
-import { useTableCompactMode } from '../common/useTableCompactMode';
 import { useAutoRefresh } from '../common/useAutoRefresh';
 import { useAutoRefreshSetting } from '../common/useAutoRefreshSetting';
 import { useChannelUpstreamUpdates } from './useChannelUpstreamUpdates';
@@ -157,7 +156,6 @@ export const useChannelsData = () => {
   const [enableTagMode, setEnableTagMode] = useState(false);
   const [showBatchSetTag, setShowBatchSetTag] = useState(false);
   const [batchSetTagValue, setBatchSetTagValue] = useState('');
-  const [compactMode, setCompactMode] = useTableCompactMode('channels');
 
   // Column visibility states
   const [visibleColumns, setVisibleColumns] = useState({});
@@ -1384,7 +1382,6 @@ export const useChannelsData = () => {
     enableTagMode,
     enableBatchDelete,
     statusFilter,
-    compactMode,
     globalPassThroughEnabled,
 
     // UI states
@@ -1490,7 +1487,6 @@ export const useChannelsData = () => {
     setEnableTagMode,
     setEnableBatchDelete,
     setStatusFilter,
-    setCompactMode,
     setActivePage,
   };
 };

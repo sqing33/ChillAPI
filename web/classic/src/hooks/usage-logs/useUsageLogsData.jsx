@@ -40,7 +40,6 @@ import {
   renderTaskBillingProcess,
 } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
-import { useTableCompactMode } from '../common/useTableCompactMode';
 import { useAutoRefresh } from '../common/useAutoRefresh';
 import { useAutoRefreshSetting } from '../common/useAutoRefreshSetting';
 import ParamOverrideEntry from '../../components/table/usage-logs/components/ParamOverrideEntry';
@@ -198,9 +197,6 @@ export const useLogsData = ({
   const [billingDisplayMode, setBillingDisplayMode] = useState(
     getInitialBillingDisplayMode,
   );
-
-  // Compact mode
-  const [compactMode, setCompactMode] = useTableCompactMode('logs');
 
   // User info modal state
   const [showUserInfo, setShowUserInfoModal] = useState(false);
@@ -1107,10 +1103,6 @@ export const useLogsData = ({
     handleSelectAll,
     initDefaultColumns,
     COLUMN_KEYS,
-
-    // Compact mode
-    compactMode,
-    setCompactMode,
 
     // User info modal
     showUserInfo,

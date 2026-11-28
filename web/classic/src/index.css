@@ -3001,3 +3001,11 @@ html.dark .with-pastel-balls::before {
     animation: none;
   }
 }
+
+/* 列表表格自适应宽度：内容不足一行时拉满容器，内容超出时由 .semi-table-body 横向滚动。
+   Semi 会把 scroll.x 原样写成内层 <table> 的 width，max-content 在内容少时会让表格
+   只占内容宽度、右侧留白，这里用 min-width 兜底补满。 */
+.table-fill-width .semi-table-body > table,
+.table-fill-width .semi-table-header > table {
+  min-width: 100%;
+}
