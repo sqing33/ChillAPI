@@ -81,6 +81,10 @@ func InitOptionMap() {
 	common.OptionMap["HomePageMode"] = "image_showcase"
 	common.OptionMap["HomeGalleryImages"] = ""
 	common.OptionMap["ConsoleBackgroundURL"] = ""
+	common.OptionMap["LoginBackgroundURL"] = ""
+	common.OptionMap["PricingBackgroundURL"] = ""
+	common.OptionMap["HomeShowcaseBackgroundURL"] = ""
+	common.OptionMap["CoverBackgroundURL"] = ""
 	common.OptionMap["ImagePromptPresets"] = ""
 	common.OptionMap["Footer"] = common.Footer
 	common.OptionMap["SystemName"] = common.SystemName

@@ -526,6 +526,7 @@ func UpdateOption(c *gin.Context) {
 		common.ApiSuccess(c, change)
 		return
 	}
+	previousBrandingPath := brandingOptionPath(option.Key)
 	err = model.UpdateOption(option.Key, option.Value.(string))
 	if err != nil {
 		if errors.Is(err, system_setting.ErrPasskeyRPIDInvalid) {
@@ -535,6 +536,12 @@ func UpdateOption(c *gin.Context) {
 		}
 		return
 	}
+	// Replacing or clearing a branding image must not leave the previous upload
+	// on disk. Only paths this service wrote are removed; external URLs and
+	// bundled static paths are left alone.
+	if previousBrandingPath != "" && previousBrandingPath != option.Value.(string) {
+		service.DeleteBrandingAsset(previousBrandingPath)
+	}
 	// 出于安全考虑只记录被修改的配置项名称，不记录配置值（可能含密钥等敏感信息）。
 	recordManageAudit(c, "option.update", map[string]any{
 		"key": option.Key,
@@ -543,4 +550,26 @@ func UpdateOption(c *gin.Context) {
 		"success": true,
 		"message": "",
 	})
+}
+
+// brandingOptionKeys are the options whose value may point at an asset uploaded
+// through the branding upload endpoint.
+var brandingOptionKeys = map[string]struct{}{
+	"Logo":                      {},
+	"ConsoleBackgroundURL":      {},
+	"LoginBackgroundURL":        {},
+	"PricingBackgroundURL":      {},
+	"HomeShowcaseBackgroundURL": {},
+	"CoverBackgroundURL":        {},
+}
+
+// brandingOptionPath returns the currently stored value of a branding option, or
+// "" when the key is not a branding option.
+func brandingOptionPath(key string) string {
+	if _, ok := brandingOptionKeys[key]; !ok {
+		return ""
+	}
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return strings.TrimSpace(common.OptionMap[key])
 }

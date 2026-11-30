@@ -350,3 +350,9 @@ const (
 	MsgCustomOAuthBindingNotFound   = "custom_oauth.binding_not_found"
 	MsgCustomOAuthProviderIdInvalid = "custom_oauth.provider_id_field_invalid"
 )
+
+// Branding asset related messages
+const (
+	MsgBrandingInvalidFile = "branding.invalid_file"
+	MsgBrandingTooLarge    = "branding.too_large"
+)

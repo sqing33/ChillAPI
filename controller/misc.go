@@ -110,6 +110,11 @@ func GetStatus(c *gin.Context) {
 
 		// 控制台自定义背景(空字符串表示使用默认打包背景)
 		"ConsoleBackgroundURL": common.OptionMap["ConsoleBackgroundURL"],
+		// 其他页面的自定义背景(空字符串表示使用默认打包背景)
+		"LoginBackgroundURL":        common.OptionMap["LoginBackgroundURL"],
+		"PricingBackgroundURL":      common.OptionMap["PricingBackgroundURL"],
+		"HomeShowcaseBackgroundURL": common.OptionMap["HomeShowcaseBackgroundURL"],
+		"CoverBackgroundURL":        common.OptionMap["CoverBackgroundURL"],
 
 		"oidc_enabled":                system_setting.GetOIDCSettings().Enabled,
 		"oidc_client_id":              system_setting.GetOIDCSettings().ClientId,
