@@ -2,6 +2,29 @@
 
 DO NOT send optional commentary
 
+## 合并上游改动
+
+上游迭代很快，且本二开带有自己的提交，所以默认不做整体合并。
+
+- 优先**按需 cherry-pick 上游的单个修复**，而不是合并整个 `upstream/main`。应用前先评估冲突；不要只为了拿一个修复就强行做大规模合并。
+- 当上游改动**在新 UI 里新增或修改了前端功能**时，必须在 `web/classic/` 里**重新实现等价行为**——功能与样式都要有，并与 classic UI 现有的约定和组件对齐。只拿上游的 Go 侧改动而不移植 UI，会让二开的用户用不上这个功能。
+- 移植时先复用 classic 现有组件（见「前端规则」），并保持 8 个语言文件的 i18n key 同步。
+
+## Git 规范
+
+- 提交信息使用**中文**
+- 格式：`<type>(<scope>): <描述>`
+- type：feat / fix / refactor / docs / test / chore / style / perf
+- 禁止 `git reset --hard`、`git push --force`、`git rebase`、`git branch -D`、`git checkout -- .`
+- 撤销用 `git revert`
+- **复杂改动默认自动提交**（任务收尾时主动 `git commit`，不要等用户催；不要默认 `git push`）
+  - 触发：多文件/跨模块、OpenSpec 变更、主路径功能与修复、重构、DB/API/调度/Bot/Agent 行为变更、影响可复现性的配置
+  - 粒度：按可独立回滚的逻辑块提交；长任务中途可阶段提交，避免全部堆在工作区
+  - 信息：遵循上述中文 conventional 格式，写清「为什么」
+- **OpenSpec 归档必须与实现合并为同一提交**：`/opsx:archive` 产生的归档移动（`openspec/changes/<name>` → `openspec/changes/archive/YYYY-MM-DD-<name>`）、主 spec 同步等变更，必须与对应的功能实现改动在**同一个 git commit** 里提交，不允许拆成独立的 `chore(openspec)` 提交。理由：归档与实现是同一次变更的两个阶段，分开提交会让历史难以关联（归档引用的代码已不在该提交中存在），也破坏了按逻辑块回滚的粒度。若已在本地拆成两个提交且均未 push，可用 `git reset --soft HEAD~N` + 重新 `git commit` 合并（`git reset --hard` 仍禁止）
+- **简单改动可以不提交**：纯文案/样式微调、本地调试日志、单处小修（约 < 20 行、单文件）且用户未要求落库时，完成即可
+- 用户明确说「不要提交 / 先别 commit」时以用户为准；用户要求提交时立即提交
+
 ## Overview
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
@@ -146,7 +169,6 @@ Inside `relaykit/`, use `kitutil.*` from `relaykit/relayconvert/kitutil/json.go`
 
 **Backend test quality:** Backend tests must protect real behavior, API contracts, billing/accounting invariants, data compatibility, or regression paths.
 
-- **Claude 通道禁止测试与运行：** 禁止执行任何与 Claude 相关的测试或运行操作，包括但不限于：运行 `relay/channel/claude/`、`relay/claude_handler.go` 及 Claude 转换/适配相关包的 `go test`；以 claude/anthropic 模型名或 Claude 协议为对象启动服务、发送请求、做冒烟/联调验证。涉及 Claude 的改动只做编译验证（`go build ./...` 与 `cd relaykit && GOWORK=off go build ./...`）。
 - **Do not scatter tests for a small change:** For a focused feature or fix, extend an existing suitable test file first. If a new test file is necessary, add at most one and consolidate the key regression cases there. MUST NOT create separate test files for the same small feature across `controller/`, `service/`, `setting/`, or other layers merely because its call chain crosses those layers. Do not repeat fixtures and assertions at each layer. Keep the cases compact and focused on observable behavior; the number of production files touched is not a reason to add more test files.
 - Do not add tests that only improve coverage numbers, prove that code happens to run, or lock in implementation details without a user-visible or cross-module contract.
 - Avoid fake fuzz/stress/smoke/performance tests built from random inputs, large loop counts, sleeps, timing comparisons, or log-only assertions.
