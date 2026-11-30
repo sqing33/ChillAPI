@@ -262,6 +262,7 @@ func executeRequestSteps(c context.Context, info convmeta.Meta, from types.Relay
 
 	current, toolDiagnostics, err := toolconv.AttachRequest(target, current, tools, convmeta.OptionsOf(info))
 	diagnostics := append(diagnosticCollector.Diagnostics(), toolDiagnostics...)
+	diagnostics = append(diagnostics, tools.Diagnostics...)
 	for i := range diagnostics {
 		if diagnostics[i].From == "" {
 			diagnostics[i].From = from
@@ -283,6 +284,9 @@ func executeRequestSteps(c context.Context, info convmeta.Meta, from types.Relay
 	if info != nil {
 		for _, step := range steps {
 			info.AppendRequestConversion(step.To)
+		}
+		if from == types.RelayFormatOpenAIResponses {
+			info.SetResponsesToolState(responsesToolState(tools))
 		}
 	}
 
@@ -540,4 +544,16 @@ func convertResponsesRequestToChat(_ context.Context, _ convmeta.Meta, request a
 		return nil, fmt.Errorf("expected OpenAI responses request, got %T", request)
 	}
 	return oairesponses.ResponsesRequestToChatCompletionsRequest(responsesRequest)
+}
+
+// responsesToolState records which tool names were flattened from Responses
+// tool namespaces, so the response side can restore their calls. It returns
+// nil when there is nothing to restore so a retry never reuses another
+// attempt's record.
+func responsesToolState(tools toolconv.Set) *convmeta.ResponsesToolState {
+	namespaces := toolconv.ResponsesToolNamespaces(tools)
+	if len(namespaces) == 0 {
+		return nil
+	}
+	return &convmeta.ResponsesToolState{Namespaces: namespaces}
 }

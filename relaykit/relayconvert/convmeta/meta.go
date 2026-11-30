@@ -5,6 +5,8 @@
 package convmeta
 
 import (
+	"strings"
+
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
@@ -51,6 +53,14 @@ type Meta interface {
 	// ConvOptions returns the request-scoped conversion options snapshot.
 	// Must never return nil.
 	ConvOptions() *Options
+
+	// ResponsesToolState returns the Responses tool encoding recorded by the
+	// request conversion, or nil when nothing was recorded.
+	ResponsesToolState() *ResponsesToolState
+	// SetResponsesToolState replaces that record; nil clears it. Request
+	// conversion records how Responses-only tool shapes were encoded for the
+	// upstream protocol, so the matching response can be restored.
+	SetResponsesToolState(state *ResponsesToolState)
 }
 
 // ClaudeConvertInfo carries mutable state for OpenAI chat → Claude Messages
@@ -87,6 +97,43 @@ const (
 	LastMessageTypeThinking = "thinking"
 )
 
+// ResponsesToolState records how Responses-only tool definitions were encoded
+// for the upstream protocol, so the matching response can be restored.
+type ResponsesToolState struct {
+	// Namespaces maps an upstream function name to the Responses tool
+	// namespace it was flattened from; see NamespacedToolName.
+	Namespaces map[string]string
+}
+
+// DefaultResponsesToolNamespace is the namespace Codex declares its ordinary
+// tools in. OpenAI returns calls to its tools by bare name without a
+// namespace field, so its tools keep their names upstream.
+const DefaultResponsesToolNamespace = "functions"
+
+// NamespacedToolName is the upstream function name of a tool declared in a
+// Responses tool namespace: "<namespace>__<name>", or the bare name for the
+// default namespace.
+func NamespacedToolName(namespace string, name string) string {
+	if namespace == "" || namespace == DefaultResponsesToolNamespace {
+		return name
+	}
+	return namespace + "__" + name
+}
+
+// ResponsesToolName restores the Responses namespace and tool name of an
+// upstream function name. Names that were not flattened from a namespace
+// return an empty namespace and the name unchanged.
+func (s *ResponsesToolState) ResponsesToolName(upstreamName string) (string, string) {
+	if s == nil {
+		return "", upstreamName
+	}
+	namespace, ok := s.Namespaces[upstreamName]
+	if !ok {
+		return "", upstreamName
+	}
+	return namespace, strings.TrimPrefix(upstreamName, namespace+"__")
+}
+
 // Values is a plain-struct Meta implementation for tests and non-RelayInfo
 // hosts (the relaykit-native entry point).
 type Values struct {
@@ -104,7 +151,8 @@ type Values struct {
 	SendResponseCount int
 	ConversionChain   []types.RelayFormat
 
-	Options *Options
+	Options        *Options
+	ResponsesTools *ResponsesToolState
 }
 
 var _ Meta = (*Values)(nil)
@@ -215,6 +263,20 @@ func (v *Values) ConvOptions() *Options {
 	return v.Options
 }
 
+func (v *Values) ResponsesToolState() *ResponsesToolState {
+	if v == nil {
+		return nil
+	}
+	return v.ResponsesTools
+}
+
+func (v *Values) SetResponsesToolState(state *ResponsesToolState) {
+	if v == nil {
+		return
+	}
+	v.ResponsesTools = state
+}
+
 // UpstreamModelName / ChannelTypeOf are nil-safe accessors for optional Meta
 // values (converters are often called with a nil Meta in tests and compat
 // shims).
@@ -230,6 +292,14 @@ func ChannelTypeOf(m Meta) int {
 		return 0
 	}
 	return m.GetChannelType()
+}
+
+// ResponsesToolStateOf is a nil-safe reader for Meta.ResponsesToolState.
+func ResponsesToolStateOf(m Meta) *ResponsesToolState {
+	if m == nil {
+		return nil
+	}
+	return m.ResponsesToolState()
 }
 
 // OptionsOf returns m's conversion options, or empty defaults when m is nil.

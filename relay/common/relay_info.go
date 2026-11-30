@@ -198,6 +198,11 @@ type RelayInfo struct {
 	// convOptions caches the converter settings snapshot (see ConvOptions).
 	convOptions *convmeta.Options
 
+	// responsesToolState records how Responses tool namespaces were flattened
+	// for the upstream protocol, so the matching response conversion can
+	// restore them (see convmeta.ResponsesToolState).
+	responsesToolState *convmeta.ResponsesToolState
+
 	conversionDiagnostics          []types.ConversionDiagnostic
 	conversionDiagnosticKeys       map[conversionDiagnosticKey]struct{}
 	conversionDiagnosticsTruncated bool
@@ -934,6 +939,23 @@ func (info *RelayInfo) ConvOptions() *convmeta.Options {
 		info.convOptions = options
 	}
 	return options
+}
+
+// ResponsesToolState returns the Responses tool encoding recorded by the
+// request conversion; response conversion restores namespaces from it.
+func (info *RelayInfo) ResponsesToolState() *convmeta.ResponsesToolState {
+	if info == nil {
+		return nil
+	}
+	return info.responsesToolState
+}
+
+// SetResponsesToolState replaces that record; nil clears it.
+func (info *RelayInfo) SetResponsesToolState(state *convmeta.ResponsesToolState) {
+	if info == nil {
+		return
+	}
+	info.responsesToolState = state
 }
 
 func (info *RelayInfo) SetFirstResponseTime() {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
 	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
@@ -142,13 +143,37 @@ func extractOpenAIResponsesRequest(request any) (any, Set, error) {
 			return nil, Set{}, fmt.Errorf("invalid Responses tools: %w", err)
 		}
 		for index, rawTool := range rawTools {
-			definition, err := decodeOpenAIResponsesDefinition(rawTool)
+			definitions, err := decodeOpenAIResponsesDefinitions(rawTool)
 			if err != nil {
 				return nil, Set{}, fmt.Errorf("tools[%d]: %w", index, err)
 			}
-			set.Definitions = append(set.Definitions, definition)
+			set.Definitions = append(set.Definitions, definitions...)
 		}
 	}
+	// Flattened namespace names can collide with other tools.
+	seenNames := make(map[string]struct{}, len(set.Definitions))
+	seenNamespaces := make(map[string]struct{})
+	definitions := set.Definitions[:0]
+	for _, definition := range set.Definitions {
+		if _, seen := seenNamespaces[definition.Namespace]; !seen && definition.Namespace != "" && definition.Namespace != convmeta.DefaultResponsesToolNamespace {
+			seenNamespaces[definition.Namespace] = struct{}{}
+			set.Diagnostics = append(set.Diagnostics, presentationLoss("tools", "tool_namespace_flattened",
+				fmt.Sprintf("tools in namespace %q are sent as functions named %q", definition.Namespace, convmeta.NamespacedToolName(definition.Namespace, "<name>"))))
+		}
+		name := definition.Name
+		_, duplicate := seenNames[name]
+		if definition.Namespace != "" && name != "" && duplicate {
+			set.Diagnostics = append(set.Diagnostics, semanticLoss("tools", "namespaced_tool_dropped",
+				fmt.Sprintf("tool %q from namespace %q shares its flattened name with another tool and was omitted", name, definition.Namespace)))
+			continue
+		}
+		if name != "" {
+			seenNames[name] = struct{}{}
+		}
+		definitions = append(definitions, definition)
+	}
+	set.Definitions = definitions
+
 	choice, err := decodeOpenAIResponsesChoice(source.ToolChoice)
 	if err != nil {
 		return nil, Set{}, err
@@ -260,6 +285,57 @@ func extractGeminiRequest(request any) (any, Set, error) {
 	clone.Tools = nil
 	clone.ToolConfig = nil
 	return &clone, set, nil
+}
+
+// decodeOpenAIResponsesDefinitions decodes one Responses tool. A namespace
+// tool expands into its member tools, each renamed with
+// convmeta.NamespacedToolName and described with the namespace description.
+func decodeOpenAIResponsesDefinitions(raw json.RawMessage) ([]Definition, error) {
+	var namespace struct {
+		Type        string           `json:"type"`
+		Name        string           `json:"name"`
+		Description string           `json:"description"`
+		Tools       []map[string]any `json:"tools"`
+	}
+	if err := kitutil.Unmarshal(raw, &namespace); err != nil || strings.TrimSpace(namespace.Type) != "namespace" {
+		definition, err := decodeOpenAIResponsesDefinition(raw)
+		if err != nil {
+			return nil, err
+		}
+		return []Definition{definition}, nil
+	}
+	namespaceName := strings.TrimSpace(namespace.Name)
+	if namespaceName == "" {
+		return nil, fmt.Errorf("namespace tool requires name")
+	}
+	definitions := make([]Definition, 0, len(namespace.Tools))
+	for index, tool := range namespace.Tools {
+		name := strings.TrimSpace(kitutil.Interface2String(tool["name"]))
+		if name != "" {
+			tool["name"] = convmeta.NamespacedToolName(namespaceName, name)
+		}
+		description := strings.TrimSpace(kitutil.Interface2String(tool["description"]))
+		if namespaceDescription := strings.TrimSpace(namespace.Description); namespaceDescription != "" {
+			description = strings.TrimSpace(namespaceDescription + "\n\n" + description)
+		}
+		if description != "" {
+			tool["description"] = description
+		}
+		encoded, err := kitutil.Marshal(tool)
+		if err != nil {
+			return nil, err
+		}
+		definition, err := decodeOpenAIResponsesDefinition(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("namespace %q tools[%d]: %w", namespaceName, index, err)
+		}
+		definition.Namespace = namespaceName
+		if definition.Name == "" {
+			definition.Name = kitutil.Interface2String(tool["name"])
+		}
+		definitions = append(definitions, definition)
+	}
+	return definitions, nil
 }
 
 func decodeOpenAIResponsesDefinition(raw json.RawMessage) (Definition, error) {
