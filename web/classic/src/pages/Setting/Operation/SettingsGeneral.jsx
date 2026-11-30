@@ -37,6 +37,7 @@ import {
   showWarning,
 } from '../../../helpers';
 import { useTranslation } from 'react-i18next';
+import BrandingUploader from '../../../components/settings/BrandingUploader';
 
 const { Text } = Typography;
 
@@ -45,8 +46,14 @@ export default function GeneralSettings(props) {
   const [loading, setLoading] = useState(false);
   const [showQuotaWarning, setShowQuotaWarning] = useState(false);
   const [inputs, setInputs] = useState({
-    TopUpLink: '',
+    SystemName: '',
+    Logo: '',
     ConsoleBackgroundURL: '',
+    LoginBackgroundURL: '',
+    PricingBackgroundURL: '',
+    HomeShowcaseBackgroundURL: '',
+    CoverBackgroundURL: '',
+    TopUpLink: '',
     'general_setting.docs_link': '',
     'general_setting.quota_display_type': 'USD',
     'general_setting.custom_currency_symbol': '¤',
@@ -244,6 +251,91 @@ export default function GeneralSettings(props) {
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
+          <Form.Section text={t('个性化设置')}>
+            <Row gutter={16}>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Input
+                  field={'SystemName'}
+                  label={t('系统名称')}
+                  initValue={''}
+                  placeholder={t('在此输入系统名称')}
+                  onChange={handleFieldChange('SystemName')}
+                  showClear
+                />
+              </Col>
+              <Col xs={24} sm={24} md={16} lg={16} xl={16}>
+                <BrandingUploader
+                  field={'Logo'}
+                  label={t('站点图标 / Logo')}
+                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                  extraText={t('留空使用默认图标')}
+                  value={inputs.Logo}
+                  onChange={handleFieldChange('Logo')}
+                />
+              </Col>
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <BrandingUploader
+                  field={'ConsoleBackgroundURL'}
+                  label={t('控制台背景图')}
+                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                  extraText={t('登录后控制台的背景，清空则恢复默认')}
+                  value={inputs.ConsoleBackgroundURL}
+                  onChange={handleFieldChange('ConsoleBackgroundURL')}
+                  previewHeight={96}
+                />
+              </Col>
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <BrandingUploader
+                  field={'LoginBackgroundURL'}
+                  label={t('登录 / 注册页背景图')}
+                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                  extraText={t('未登录时登录与注册页的背景，清空则恢复默认')}
+                  value={inputs.LoginBackgroundURL}
+                  onChange={handleFieldChange('LoginBackgroundURL')}
+                  previewHeight={96}
+                />
+              </Col>
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <BrandingUploader
+                  field={'PricingBackgroundURL'}
+                  label={t('模型定价页背景图')}
+                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                  extraText={t('模型定价页的背景，清空则恢复默认')}
+                  value={inputs.PricingBackgroundURL}
+                  onChange={handleFieldChange('PricingBackgroundURL')}
+                  previewHeight={96}
+                />
+              </Col>
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <BrandingUploader
+                  field={'HomeShowcaseBackgroundURL'}
+                  label={t('首页展示背景图')}
+                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                  extraText={t('首页展示区的背景，清空则恢复默认')}
+                  value={inputs.HomeShowcaseBackgroundURL}
+                  onChange={handleFieldChange('HomeShowcaseBackgroundURL')}
+                  previewHeight={96}
+                />
+              </Col>
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <BrandingUploader
+                  field={'CoverBackgroundURL'}
+                  label={t('卡片封面背景图')}
+                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                  extraText={t(
+                    '充值卡、邀请卡、个人信息卡片的封面，清空则恢复默认',
+                  )}
+                  value={inputs.CoverBackgroundURL}
+                  onChange={handleFieldChange('CoverBackgroundURL')}
+                  previewHeight={96}
+                />
+              </Col>
+            </Row>
+            <Button size='default' onClick={onSubmit} loading={loading}>
+              {t('保存个性化设置')}
+            </Button>
+          </Form.Section>
+
           <Form.Section text={t('通用设置')}>
             <Row gutter={16}>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
@@ -254,19 +346,6 @@ export default function GeneralSettings(props) {
                   placeholder={t('例如发卡网站的购买链接')}
                   onChange={handleFieldChange('TopUpLink')}
                   showClear
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'ConsoleBackgroundURL'}
-                  label={t('控制台背景图地址')}
-                  initValue={''}
-                  placeholder={t('https://... 或 /xxx.png，留空使用默认背景')}
-                  onChange={handleFieldChange('ConsoleBackgroundURL')}
-                  showClear
-                  extraText={t(
-                    '自定义登录后控制台的背景图片，支持 http(s) 链接或站内路径，清空则恢复默认',
-                  )}
                 />
               </Col>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>

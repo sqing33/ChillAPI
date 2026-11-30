@@ -85,6 +85,13 @@ const RegisterForm = () => {
   const { username, password, password2 } = inputs;
   const [userState, userDispatch] = useContext(UserContext);
   const [statusState] = useContext(StatusContext);
+
+  // 管理员配置的自定义登录背景(LoginBackgroundURL)，未设置时回退到打包默认图。
+  const configuredLoginBackground =
+    typeof statusState?.status?.LoginBackgroundURL === 'string'
+      ? statusState.status.LoginBackgroundURL.trim()
+      : '';
+  const loginBackgroundURL = configuredLoginBackground || '/classic-bg-login.webp';
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -786,7 +793,7 @@ const RegisterForm = () => {
     <div
       className='relative overflow-hidden flex flex-col items-center justify-center min-h-screen px-4 sm:px-6 lg:px-8'
       style={{
-        backgroundImage: 'url(/classic-bg-login.webp)',
+        backgroundImage: `url('${loginBackgroundURL}')`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       }}

@@ -86,6 +86,13 @@ const LoginForm = () => {
   const [submitted, setSubmitted] = useState(false);
   const [userState, userDispatch] = useContext(UserContext);
   const [statusState] = useContext(StatusContext);
+
+  // 管理员配置的自定义登录背景(LoginBackgroundURL)，未设置时回退到打包默认图。
+  const configuredLoginBackground =
+    typeof statusState?.status?.LoginBackgroundURL === 'string'
+      ? statusState.status.LoginBackgroundURL.trim()
+      : '';
+  const loginBackgroundURL = configuredLoginBackground || '/classic-bg-login.webp';
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -953,7 +960,14 @@ const LoginForm = () => {
   };
 
   return (
-    <div className='relative overflow-hidden flex flex-col items-center justify-center min-h-screen px-4 sm:px-6 lg:px-8' style={{ backgroundImage: 'url(/classic-bg-login.webp)', backgroundSize: 'cover', backgroundPosition: 'center' }}>
+    <div
+      className='relative overflow-hidden flex flex-col items-center justify-center min-h-screen px-4 sm:px-6 lg:px-8'
+      style={{
+        backgroundImage: `url('${loginBackgroundURL}')`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }}
+    >
       {/* 背景模糊晕染球 */}
       <div
         className='blur-ball blur-ball-indigo'

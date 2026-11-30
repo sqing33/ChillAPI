@@ -29,6 +29,10 @@ import { API, showError, copy, showSuccess } from '../../helpers';
 import { useIsMobile } from '../../hooks/common/useIsMobile';
 import { API_ENDPOINTS } from '../../constants/common.constant';
 import { StatusContext } from '../../context/Status';
+import {
+  useBrandingBackground,
+  HOME_SHOWCASE_BG_LAYERS,
+} from '../../hooks/common/useBrandingBackground';
 import { UserContext } from '../../context/User';
 import { useActualTheme } from '../../context/Theme';
 import { marked } from 'marked';
@@ -173,6 +177,14 @@ const parsePromptPresetImages = (value) => {
 const Home = () => {
   const { t, i18n } = useTranslation();
   const [statusState] = useContext(StatusContext);
+
+  // 管理员配置的首页展示背景(HomeShowcaseBackgroundURL),未设置时保留打包默认图。
+  useBrandingBackground({
+    styleId: 'home-showcase-custom-background',
+    selector: '.home-showcase-page',
+    statusKey: 'HomeShowcaseBackgroundURL',
+    layers: HOME_SHOWCASE_BG_LAYERS,
+  });
   const [userState] = useContext(UserContext);
   const actualTheme = useActualTheme();
   const [homePageContentLoaded, setHomePageContentLoaded] = useState(false);

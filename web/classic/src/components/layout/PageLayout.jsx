@@ -37,6 +37,12 @@ import {
 } from '../../helpers';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
+import {
+  useBrandingBackground,
+  useBrandingCoverBackground,
+  CONSOLE_BG_LAYERS,
+  PRICING_BG_LAYERS,
+} from '../../hooks/common/useBrandingBackground';
 import { useLocation } from 'react-router-dom';
 import { normalizeLanguage } from '../../i18n/language';
 import { isWorkbenchLikePath } from '../../constants/workbenchRoutes';
@@ -145,41 +151,26 @@ const PageLayout = () => {
     }
   }, [i18n, userState?.user?.setting]);
 
-  // 管理员可在设置里配置控制台背景图 URL(ConsoleBackgroundURL),
+  // 管理员可在设置里配置控制台背景图(ConsoleBackgroundURL),
   // 非空时覆盖默认的打包背景;CSS 中 ::before 使用固定 layered 背景,
-  // 这里通过 CSS 变量把自定义 URL 传入,优先级高于默认图层。
-  const consoleBackgroundURL =
-    statusState?.status?.ConsoleBackgroundURL &&
-    typeof statusState.status.ConsoleBackgroundURL === 'string'
-      ? statusState.status.ConsoleBackgroundURL.trim()
-      : '';
+  // 这里通过注入 <style> 覆盖该图层,保留原有的渐变遮罩。
+  useBrandingBackground({
+    styleId: 'console-custom-background',
+    selector: '.console-bg-shell::before',
+    statusKey: 'ConsoleBackgroundURL',
+    layers: CONSOLE_BG_LAYERS,
+  });
 
-  useEffect(() => {
-    const styleId = 'console-custom-background';
-    let styleEl = document.getElementById(styleId);
-    if (consoleBackgroundURL) {
-      if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = styleId;
-        document.head.appendChild(styleEl);
-      }
-      styleEl.textContent = `.console-bg-shell::before {
-  background-image:
-    linear-gradient(90deg, rgba(255,255,255,0.34), rgba(255,255,255,0.16) 22%, rgba(255,255,255,0.08)),
-    url('${consoleBackgroundURL.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}');
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-color: var(--semi-color-bg-0);
-}`;
-    } else if (styleEl) {
-      styleEl.remove();
-    }
-    return () => {
-      const existing = document.getElementById(styleId);
-      if (existing && !consoleBackgroundURL) existing.remove();
-    };
-  }, [consoleBackgroundURL]);
+  // 模型定价页背景,与控制台背景相互独立。
+  useBrandingBackground({
+    styleId: 'pricing-custom-background',
+    selector: '.pricing-bg-shell::before',
+    statusKey: 'PricingBackgroundURL',
+    layers: PRICING_BG_LAYERS,
+  });
+
+  // 卡片封面背景,作为 CSS 变量发布给不读 StatusContext 的卡片组件。
+  useBrandingCoverBackground();
 
   return (
     <Layout
