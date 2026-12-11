@@ -414,6 +414,7 @@ export function getChannelIcon(channelType) {
     case 31: // 零一万物
       return <Yi.Color size={iconSize} />;
     case 35: // MiniMax
+    case 61: // MiniMax 海螺（通用任务插件）
       return <Minimax.Color size={iconSize} />;
     case 37: // Dify
       return <Dify.Color size={iconSize} />;
