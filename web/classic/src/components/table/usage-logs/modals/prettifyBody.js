@@ -20,199 +20,181 @@ For commercial licensing, please contact support@quantumnous.com
 /**
  * 载荷正文的容错 JSON 格式化。
  *
- * 直接 JSON.parse 在两种常见情况下会失败，导致整段正文挤成一行：
- *   1. 正文被 MaxPayloadBytes 截断，尾部括号/引号不完整；
- *   2. 流式响应是逐帧拼接的结果，本身就不是单个合法 JSON。
- *
- * 这里先尝试严格解析，失败则用「补全未闭合结构」的方式修复后再解析，
- * 使截断内容依然能缩进展示。修复失败时回退为逐行美化，绝不抛错。
+ * 后端截断策略是「保留开头 60% + 结尾 40%，中间换成 `...[truncated N bytes]...`」，
+ * 所以被截断的正文永远不是合法 JSON，JSON.parse 一定失败；流式响应也是
+ * 逐帧拼接的文本。这里不依赖 JSON.parse，而是直接扫描字符重新缩进：
+ *   - 字符串外按括号/逗号换行缩进，字符串内保持原样；
+ *   - 字符串里的 \n、\t、\"、\、\uXXXX 转义还原成真实字符，长文本才可读；
+ *   - 截断标记前后各自独立处理，结尾部分的缩进深度由「整体应回到 0」反推。
+ * 展示用文本不再是合法 JSON；复制时使用原始正文。永不抛错。
  */
 
-// 补全截断 JSON 时最多回溯的字符数，避免在超大正文上做无界扫描。
-const MAX_REPAIR_TAIL = 4096;
+const TRUNCATION_MARKER = /\n*\.\.\.\[truncated (\d+) bytes\]\.\.\.\n*/;
 
 /**
- * 扫描一段 JSON 文本，返回未闭合的结构信息。
- * 只处理字符串外的括号与引号状态，忽略注释等非标准语法。
+ * 按截断标记把正文拆成开头、结尾与被丢弃的字节数。没有标记时 tail 为 null。
  */
-const scanStructure = (text) => {
-  const stack = [];
-  let inString = false;
-  let escaped = false;
+export const splitTruncationMarker = (raw) => {
+  const match = TRUNCATION_MARKER.exec(raw);
+  if (!match) {
+    return { head: raw, tail: null, dropped: 0 };
+  }
+  return {
+    head: raw.slice(0, match.index),
+    tail: raw.slice(match.index + match[0].length),
+    dropped: Number(match[1]),
+  };
+};
+
+const STRUCTURAL_AFTER_QUOTE = /^\s*[,}\]:]/;
+
+/**
+ * 结尾片段的起点落在未知位置。若第一个未转义的引号后紧跟结构字符，
+ * 说明我们正处在一个字符串中间（被截断的多半是长文本）。
+ */
+const guessTailStartsInString = (tail) => {
+  for (let i = 0; i < tail.length; i += 1) {
+    if (tail[i] === '\\') {
+      i += 1;
+    } else if (tail[i] === '"') {
+      return STRUCTURAL_AFTER_QUOTE.test(tail.slice(i + 1, i + 8));
+    }
+  }
+  return false;
+};
+
+const SIMPLE_ESCAPES = { n: '\n', t: '\t', r: '', '"': '"', '\\': '\\', '/': '/', b: '', f: '' };
+
+/**
+ * 单遍扫描并重排 JSON 形文本。
+ *
+ * @param {string} text 以 { 或 [ 开头，或截断后的任意片段
+ * @param {{startInString?: boolean, startDepth?: number, dryRun?: boolean}} opts
+ *   dryRun 只统计括号净深度，不生成文本，用于反推结尾片段的起始深度。
+ */
+const reindent = (text, { startInString = false, startDepth = 0, dryRun = false } = {}) => {
+  const out = [];
+  let depth = startDepth;
+  let net = 0;
+  let inString = startInString;
+  const newline = (extra = 0) => {
+    if (!dryRun) {
+      out.push('\n', '  '.repeat(Math.max(0, depth + extra)));
+    }
+  };
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
 
     if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
+      if (ch === '\\') {
+        const next = text[i + 1];
+        i += 1;
+        if (dryRun || next === undefined) {
+          continue;
+        }
+        if (next === 'n') {
+          newline(1);
+        } else if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 1, i + 5))) {
+          out.push(String.fromCharCode(parseInt(text.slice(i + 1, i + 5), 16)));
+          i += 4;
+        } else if (next in SIMPLE_ESCAPES) {
+          out.push(SIMPLE_ESCAPES[next]);
+        } else {
+          out.push('\\', next);
+        }
       } else if (ch === '"') {
         inString = false;
+        if (!dryRun) {
+          out.push(ch);
+        }
+      } else if (!dryRun) {
+        out.push(ch);
       }
       continue;
     }
 
     if (ch === '"') {
       inString = true;
+      if (!dryRun) {
+        out.push(ch);
+      }
     } else if (ch === '{' || ch === '[') {
-      stack.push(ch);
-    } else if (ch === '}' || ch === ']') {
-      stack.pop();
-    }
-  }
-
-  return { stack, inString, escaped };
-};
-
-/**
- * 找到最后一个未闭合字符串的起始引号位置。
- *
- * 不能用 lastIndexOf('"')：那会命中字符串的「开启」引号，把整段内容都切掉。
- * 正确做法是从头扫描，记录每个未闭合字符串的起点。
- */
-const findUnterminatedStringStart = (text) => {
-  let inString = false;
-  let escaped = false;
-  let start = -1;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
+      net += 1;
+      // 空容器保持 {} / [] 一行，避免无意义的空行。
+      const closer = ch === '{' ? '}' : ']';
+      const rest = text.slice(i + 1, i + 40).trimStart();
+      if (rest[0] === closer) {
+        if (!dryRun) {
+          out.push(ch);
+        }
+        continue;
       }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      start = i;
-    }
-  }
-
-  return inString ? start : -1;
-};
-
-/**
- * 反复剥掉尾部残缺的成员，直到尾部是一个完整的值或闭合符。
- *
- * 截断可能停在任意位置，尾部会残留这些形态之一：
- *   ..."content":        键后无值 → 需要连键一起删
- *   ..."content          半个键名 → 需要连逗号一起删
- *   ..."a":1,            悬空逗号 → 删逗号即可
- * 每轮只处理一种形态并重新校验，最多循环若干次防止意外死循环。
- */
-const stripDanglingTail = (text) => {
-  let candidate = text;
-
-  for (let i = 0; i < 8; i += 1) {
-    const before = candidate;
-
-    // 键后无值：,"key": 或 "key": 结尾（键已闭合但没有值）
-    candidate = candidate.replace(/,?\s*"[^"]*"\s*:\s*$/, '');
-    // 半个键名：,"partialKe 结尾（未闭合引号）
-    candidate = candidate.replace(/,\s*"[^"]*$/, '');
-    // 悬空逗号与空白
-    candidate = candidate.replace(/[\s,]+$/, '');
-
-    if (candidate === before) {
-      break;
+      if (!dryRun) {
+        out.push(ch);
+      }
+      depth += 1;
+      newline();
+    } else if (ch === '}' || ch === ']') {
+      net -= 1;
+      const prev = out[out.length - 1];
+      // 空容器没有执行过 depth += 1，闭合时也不能回退缩进。
+      const wasEmpty = prev === '{' || prev === '[';
+      if (!wasEmpty) {
+        depth = Math.max(0, depth - 1);
+        newline();
+      }
+      if (!dryRun) {
+        out.push(ch);
+      }
+    } else if (ch === ',') {
+      if (!dryRun) {
+        out.push(ch);
+      }
+      newline();
+    } else if (ch === ':') {
+      if (!dryRun) {
+        out.push(': ');
+      }
+    } else if (!/\s/.test(ch) && !dryRun) {
+      out.push(ch);
     }
   }
 
-  return candidate;
+  return dryRun ? net : out.join('');
+};
+
+const formatJSONLikeSegment = (segment, isTail) => {
+  if (!isTail) {
+    return reindent(segment);
+  }
+  const startInString = guessTailStartsInString(segment);
+  const net = reindent(segment, { startInString, dryRun: true });
+  // 完整 JSON 从结尾片段起点到末尾的净深度必为 -起始深度。
+  return reindent(segment, { startInString, startDepth: Math.max(0, -net) });
 };
 
 /**
- * 修复被截断的 JSON 文本，使其成为可解析的合法 JSON。
- *
- * 做法：截掉尾部可能残缺的半个 token（未闭合字符串、悬空逗号或半个键值），
- * 再按剩余未闭合的括号顺序补上闭合符。
- */
-const repairTruncatedJSON = (text) => {
-  let candidate = text;
-
-  // 未闭合的字符串会吞掉后续所有内容，先把它整体截掉。
-  const unterminatedStart = findUnterminatedStringStart(candidate);
-  if (unterminatedStart >= 0) {
-    candidate = candidate.slice(0, unterminatedStart);
-  }
-
-  candidate = stripDanglingTail(candidate);
-
-  const { stack } = scanStructure(candidate);
-  let closing = '';
-  for (let i = stack.length - 1; i >= 0; i -= 1) {
-    closing += stack[i] === '{' ? '}' : ']';
-  }
-
-  if (!closing) {
-    return null;
-  }
-
-  const repaired = candidate + closing;
-  try {
-    JSON.parse(repaired);
-    return repaired;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * 最后的兜底：去掉空行并统一缩进，至少保证换行可读。
- */
-const indentLooseText = (raw) =>
-  raw
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .join('\n');
-
-/**
- * 把 SSE 帧序列整理成可读结构。
- *
- * 流式响应是 `data: {...}` 逐行拼接的，本身不是单个合法 JSON。
- * 这里把每帧的 JSON 提取出来，输出为「帧序号 + 缩进后的帧内容」，
- * 比逐行原样展示更容易读。
+ * 把 SSE 帧序列整理成「帧序号 + 缩进后的帧内容」。
+ * 非 data 行（event: xxx）对阅读正文没有帮助，忽略。
  */
 const formatSSEFrames = (raw) => {
   const frames = [];
   for (const line of raw.split('\n')) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed === 'data: [DONE]') {
+    if (!trimmed.startsWith('data:') || trimmed === 'data: [DONE]') {
       continue;
     }
-    if (trimmed.startsWith('data:')) {
-      const payload = trimmed.slice(5).trim();
-      if (!payload) {
-        continue;
-      }
+    const payload = trimmed.slice(5).trim();
+    if (payload) {
       frames.push(payload);
-      continue;
     }
-    // event: xxx 之类的非数据行忽略，它们对阅读正文没有帮助。
   }
-
   if (frames.length === 0) {
     return null;
   }
-
   return frames
-    .map((frame, index) => {
-      let body;
-      try {
-        body = JSON.stringify(JSON.parse(frame), null, 2);
-      } catch {
-        body = frame;
-      }
-      return `── frame ${index + 1} ──\n${body}`;
-    })
+    .map((frame, index) => `── frame ${index + 1} ──\n${reindent(frame)}`)
     .join('\n\n');
 };
 
@@ -220,50 +202,30 @@ const formatSSEFrames = (raw) => {
  * 格式化载荷正文。永不抛错。
  *
  * @param {string} raw 原始正文
- * @param {boolean} truncated 是否因超过 MaxPayloadBytes 被截断
  * @returns {string} 可读文本
  */
-export const prettifyBody = (raw, truncated = false) => {
+export const prettifyBody = (raw) => {
   if (!raw) {
     return '';
   }
 
-  // 快路径：合法 JSON 直接缩进。
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    // 继续走修复路径
-  }
+  const { head, tail, dropped } = splitTruncationMarker(raw);
+  const first = head.trimStart()[0];
+  const looksLikeJSON = first === '{' || first === '[';
 
-  // 截断的 JSON：补全未闭合结构后缩进。
-  if (truncated) {
-    const repaired = repairTruncatedJSON(raw);
-    if (repaired) {
-      try {
-        return JSON.stringify(JSON.parse(repaired), null, 2);
-      } catch {
-        // 落到兜底
-      }
+  if (looksLikeJSON) {
+    const headText = formatJSONLikeSegment(head, false);
+    if (tail === null) {
+      return headText;
     }
+    return `${headText}\n\n──── ...[truncated ${dropped} bytes]... ────\n\n${formatJSONLikeSegment(tail, true)}`;
   }
 
-  // 流式帧序列：按帧整理，比逐行原样输出可读得多。
-  const sse = formatSSEFrames(raw);
+  // 流式帧序列（含被截断的）：按帧整理。
+  const sse = raw.includes('data:') ? formatSSEFrames(raw) : null;
   if (sse) {
     return sse;
   }
 
-  // 其他不合法内容：逐行美化。
-  const loose = indentLooseText(raw);
-  try {
-    return JSON.stringify(JSON.parse(loose), null, 2);
-  } catch {
-    return loose;
-  }
-};
-
-export const __testing = {
-  scanStructure,
-  repairTruncatedJSON,
-  MAX_REPAIR_TAIL,
+  return raw;
 };

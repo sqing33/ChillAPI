@@ -22,6 +22,8 @@ import {
   Banner,
   Descriptions,
   Modal,
+  Radio,
+  RadioGroup,
   Spin,
   Tabs,
   TabPane,
@@ -36,6 +38,8 @@ import {
   showSuccess,
 } from '../../../../helpers';
 import { prettifyBody } from './prettifyBody';
+import { buildConversation } from './payloadConversation';
+import ConversationView from './ConversationView';
 import { extractInlineImages, formatBytes } from './inlineImages';
 
 const { Text } = Typography;
@@ -100,21 +104,35 @@ const BodyBlock = ({ title, body, truncated, bytes, t }) => {
     [body],
   );
 
-  const formatted = useMemo(
-    () => prettifyBody(withoutImages, truncated),
-    [withoutImages, truncated],
+  const conversation = useMemo(
+    () => buildConversation(withoutImages),
+    [withoutImages],
   );
 
+  // 对话视图 / 格式化 / 原文三种视图；无法识别为对话时没有第一项，默认格式化。
+  const [selectedView, setSelectedView] = useState(null);
+  const view =
+    selectedView === 'chat' && !conversation
+      ? 'pretty'
+      : (selectedView ?? (conversation ? 'chat' : 'pretty'));
+
+  // 只在切到格式化视图时才计算，大正文上避免无谓的整段重排。
+  const formatted = useMemo(
+    () => (view === 'pretty' ? prettifyBody(withoutImages) : ''),
+    [view, withoutImages],
+  );
+
+  // 复制始终是原始正文，不受当前视图影响。
   const handleCopy = useCallback(async () => {
-    if (!formatted) {
+    if (!body) {
       return;
     }
-    if (await copy(formatted)) {
+    if (await copy(body)) {
       showSuccess(t('已复制'));
       return;
     }
     showError(t('无法复制到剪贴板，请手动复制'));
-  }, [formatted, t]);
+  }, [body, t]);
 
   if (!body) {
     return (
@@ -158,34 +176,50 @@ const BodyBlock = ({ title, body, truncated, bytes, t }) => {
         <Text type='tertiary' size='small'>
           {title}
         </Text>
-        <Text
-          type='primary'
-          size='small'
-          style={{ cursor: 'pointer' }}
-          onClick={handleCopy}
-        >
-          {t('复制')}
-        </Text>
+        <div className='flex items-center gap-3'>
+          <RadioGroup
+            type='button'
+            size='small'
+            value={view}
+            onChange={(e) => setSelectedView(e.target.value)}
+          >
+            {conversation ? <Radio value='chat'>{t('对话')}</Radio> : null}
+            <Radio value='pretty'>{t('格式化')}</Radio>
+            <Radio value='raw'>{t('原文')}</Radio>
+          </RadioGroup>
+          <Text
+            type='primary'
+            size='small'
+            style={{ cursor: 'pointer' }}
+            onClick={handleCopy}
+          >
+            {t('复制')}
+          </Text>
+        </div>
       </div>
-      <pre
-        className='payload-body-scroll'
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          background: 'var(--semi-color-fill-0)',
-          padding: 12,
-          borderRadius: 6,
-          fontSize: 12,
-          lineHeight: 1.6,
-          whiteSpace: 'pre-wrap',
-          wordBreak: 'break-word',
-          margin: 0,
-        }}
-      >
-        {formatted}
-      </pre>
+      {view === 'chat' ? (
+        <ConversationView conversation={conversation} t={t} />
+      ) : (
+        <pre
+          className='payload-body-scroll'
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            background: 'var(--semi-color-fill-0)',
+            padding: 12,
+            borderRadius: 6,
+            fontSize: 12,
+            lineHeight: 1.6,
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            margin: 0,
+          }}
+        >
+          {view === 'raw' ? withoutImages : formatted}
+        </pre>
+      )}
       {images.length > 0 ? (
         <div
           style={{
