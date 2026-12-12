@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // newTestRecorder 构造一个绑定到测试配置的 Recorder，避免依赖全局配置的默认值。
@@ -579,3 +580,142 @@ const (
 	asyncPersistTimeout  = 3 * time.Second
 	asyncPersistInterval = 20 * time.Millisecond
 )
+
+// captureRequestForTest 走与真实请求相同的路径：写入请求缓冲、结束压缩，再脱敏落库。
+func captureRequestForTest(t *testing.T, body string, limit int) (*boundedBuffer, string) {
+	t.Helper()
+	buffer := newRequestBuffer(limit, false)
+	_, err := io.Copy(buffer, strings.NewReader(body))
+	require.NoError(t, err)
+	buffer.finishCompact()
+	return buffer, redactJSON(buffer.String(), false).Text
+}
+
+func TestStructuredCompactionKeepsLatestUserMessage(t *testing.T) {
+	filler := strings.Repeat("历史内容 history ", 400)
+	history := func(n int) string {
+		items := make([]string, 0, n)
+		for range n {
+			items = append(items, `{"role":"assistant","content":"`+filler+`"}`, `{"role":"user","content":"`+filler+`"}`)
+		}
+		return strings.Join(items, ",")
+	}
+
+	cases := []struct {
+		name         string
+		body         string
+		latestMarker string
+		messagesPath string
+	}{
+		{
+			name: "claude blocks with tool_result and tools",
+			body: `{"model":"claude-x","system":"SYS-MARKER","max_tokens":4096,"stream":true,` +
+				`"messages":[` + history(20) + `,{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"LATEST-CLAUDE"}]}],` +
+				`"tools":[{"name":"bash","description":"` + filler + `","input_schema":{"type":"object"}},{"name":"read","description":"` + filler + `"}]}`,
+			latestMarker: "LATEST-CLAUDE",
+			messagesPath: "messages",
+		},
+		{
+			name:         "openai chat",
+			body:         `{"model":"gpt-x","stream":false,"messages":[{"role":"system","content":"SYS-MARKER"},` + history(20) + `,{"role":"user","content":"LATEST-OPENAI"}]}`,
+			latestMarker: "LATEST-OPENAI",
+			messagesPath: "messages",
+		},
+		{
+			name:         "responses input items",
+			body:         `{"model":"gpt-x","instructions":"SYS-MARKER","input":[` + history(20) + `,{"type":"message","role":"user","content":[{"type":"input_text","text":"LATEST-RESPONSES"}]},{"type":"function_call_output","call_id":"c1","output":"TRAILING-OUTPUT"}]}`,
+			latestMarker: "LATEST-RESPONSES",
+			messagesPath: "input",
+		},
+		{
+			name:         "gemini contents",
+			body:         `{"systemInstruction":{"parts":[{"text":"SYS-MARKER"}]},"contents":[` + strings.ReplaceAll(history(20), `"role":"assistant"`, `"role":"model"`) + `,{"role":"user","parts":[{"text":"LATEST-GEMINI"}]}]}`,
+			latestMarker: "LATEST-GEMINI",
+			messagesPath: "contents",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Greater(t, len(tc.body), 48*1024)
+			buffer, text := captureRequestForTest(t, tc.body, 48*1024)
+
+			require.True(t, gjson.Valid(text), "压缩结果必须是合法 JSON")
+			assert.LessOrEqual(t, len(text), 48*1024+len(maskedValue))
+			assert.True(t, buffer.Truncated())
+			assert.Equal(t, len(tc.body), buffer.Total(), "Total 必须是原始大小")
+			assert.Contains(t, text, tc.latestMarker, "最新用户消息必须完整保留")
+			assert.NotContains(t, text, "truncated 0 bytes")
+
+			items := gjson.Get(text, tc.messagesPath).Array()
+			require.NotEmpty(t, items)
+			placeholder := items[0].Get("_capture_omitted")
+			require.True(t, placeholder.Exists(), "被省略的历史必须有占位元素")
+			assert.Positive(t, placeholder.Get("count").Int())
+			assert.Positive(t, placeholder.Get("bytes").Int())
+			if tc.name != "openai chat" { // OpenAI 的 system 是 messages 里的普通元素，可能被省略
+				assert.Contains(t, text, "SYS-MARKER", "system 应保留")
+			}
+		})
+	}
+}
+
+func TestStructuredCompactionReplacesToolsWithNames(t *testing.T) {
+	filler := strings.Repeat("x ", 1500)
+	body := `{"model":"m","messages":[{"role":"user","content":"hi ` + filler + `"}],` +
+		`"tools":[{"type":"function","function":{"name":"get_weather","parameters":{"d":"` + filler + `"}}},{"name":"claude_tool","input_schema":{"d":"` + filler + `"}}]}`
+	_, text := captureRequestForTest(t, body, 2048)
+
+	require.True(t, gjson.Valid(text))
+	assert.JSONEq(t, `[{"name":"get_weather"},{"name":"claude_tool"}]`, gjson.Get(text, "tools").Raw)
+	assert.Positive(t, gjson.Get(text, "_capture_tools_omitted_bytes").Int())
+	assert.Equal(t, "m", gjson.Get(text, "model").String(), "标量字段原样保留")
+}
+
+func TestStructuredCompactionTruncatesGiantSingleMessage(t *testing.T) {
+	giant := strings.Repeat(`中文🙂abc\n`, 20000)
+	body := `{"model":"m","stream":true,"messages":[{"role":"user","content":"` + giant + `"}]}`
+	buffer, text := captureRequestForTest(t, body, 4096)
+
+	require.True(t, gjson.Valid(text))
+	assert.True(t, utf8.ValidString(text))
+	assert.LessOrEqual(t, len(text), 4096)
+	assert.True(t, buffer.Truncated())
+	content := gjson.Get(text, "messages.0.content").String()
+	assert.Contains(t, content, "中文🙂abc", "保留字符串头部")
+	assert.Regexp(t, `…\[truncated \d+ bytes\]$`, content)
+	assert.True(t, gjson.Get(text, "stream").Bool())
+}
+
+func TestStructuredCompactionFallsBackToHeadTail(t *testing.T) {
+	cases := map[string]string{
+		"unknown shape": `{"model":"m","payload":"` + strings.Repeat("a b ", 5000) + `"}`,
+		"invalid json":  `{"messages":[{"role":"user","content":"` + strings.Repeat("a b ", 5000),
+		"not json":      strings.Repeat("plain text ", 3000),
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			buffer, text := captureRequestForTest(t, body, 2048)
+			assert.True(t, buffer.Truncated())
+			assert.Contains(t, text, "...[truncated", "应退回头尾截断并带中间标记")
+		})
+	}
+}
+
+func TestStructuredCompactionKeepsRedactionWorking(t *testing.T) {
+	filler := strings.Repeat("x ", 1500)
+	body := `{"api_key":"sk-super-secret-value","messages":[{"role":"user","content":"` + filler + `"},{"role":"user","content":"latest","token":"sk-super-secret-value"}]}`
+	_, text := captureRequestForTest(t, body, 1024)
+
+	require.True(t, gjson.Valid(text))
+	assert.NotContains(t, text, "sk-super-secret-value")
+	assert.Equal(t, maskedValue, gjson.Get(text, "api_key").String())
+	assert.Equal(t, "latest", gjson.Get(text, "messages.#(role==\"user\")#|@reverse.0.content").String())
+}
+
+func TestStructuredCompactionSkippedWhenBodyFits(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"name":"a","description":"keep me"}]}`
+	buffer, text := captureRequestForTest(t, body, 48*1024)
+	assert.Equal(t, body, text)
+	assert.False(t, buffer.Truncated())
+}

@@ -52,7 +52,19 @@ type boundedBuffer struct {
 	truncated   bool
 	stripBinary bool
 	stripper    *binaryStripper
+
+	// 结构化压缩（仅请求体）：JSON 对象正文先收集在 collect 中（上限
+	// maxCompactInputBytes），流结束后由 finishCompact 决定压缩还是头尾截断。
+	compactMode int
+	collect     []byte
+	compacted   bool // head 中是结构化压缩后的完整文本，String 不再插入截断标记
 }
+
+const (
+	compactOff        = iota // 不做结构化压缩，直接头尾截断
+	compactUndecided         // 尚未见到第一个非空白字节
+	compactCollecting        // 正文以 { 开头，正在收集
+)
 
 // headRatio 是超限时留给前段的比例。0.6 让开头能看到完整的 system prompt 与
 // 首轮消息，同时把 40% 留给结尾的最新用户输入。
@@ -106,6 +118,26 @@ func (b *boundedBuffer) rawWrite(p []byte) {
 		return
 	}
 
+	if b.compactMode != compactOff {
+		if b.compactMode == compactUndecided {
+			if first, ok := firstNonSpace(p); ok {
+				if first == '{' {
+					b.compactMode = compactCollecting
+				} else {
+					b.spillCollected()
+				}
+			}
+		}
+		if b.compactMode != compactOff {
+			if len(b.collect)+len(p) <= maxCompactInputBytes {
+				b.collect = append(b.collect, p...)
+				return
+			}
+			// 超过收集上限：放弃结构化压缩，已收集内容按头尾截断重放。
+			b.spillCollected()
+		}
+	}
+
 	// 先填 head。
 	if len(b.head) < b.headLimit {
 		remaining := b.headLimit - len(b.head)
@@ -126,6 +158,46 @@ func (b *boundedBuffer) rawWrite(p []byte) {
 	if len(b.tail) > b.tailLimit {
 		b.tail = append(b.tail[:0], b.tail[len(b.tail)-b.tailLimit:]...)
 	}
+}
+
+func firstNonSpace(p []byte) (byte, bool) {
+	for _, c := range p {
+		if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+			return c, true
+		}
+	}
+	return 0, false
+}
+
+// spillCollected 关闭结构化压缩，并把已收集的内容按头尾截断策略写入缓冲。
+func (b *boundedBuffer) spillCollected() {
+	data := b.collect
+	b.collect = nil
+	b.compactMode = compactOff
+	b.rawWrite(data)
+}
+
+// finishCompact 在请求体读完后调用：不超限则原样保留；超限则尝试结构化压缩，
+// 无法压缩（未知形态、非法 JSON、压缩后仍超限）时退回头尾截断。
+func (b *boundedBuffer) finishCompact() {
+	if b.compactMode != compactCollecting {
+		b.spillCollected()
+		return
+	}
+	data := b.collect
+	b.collect = nil
+	b.compactMode = compactOff
+	if len(data) <= b.limit {
+		b.head = data
+		return
+	}
+	if compacted, ok := compactChatJSON(data, b.limit); ok {
+		b.head = compacted
+		b.truncated = true
+		b.compacted = true
+		return
+	}
+	b.rawWrite(data)
 }
 
 // truncatedMarker 是内容中间被丢弃部分的说明，让读者明确知道不连续。
@@ -149,7 +221,7 @@ func (b *boundedBuffer) appendString(value string) {
 // 所以这里统一丢弃残缺字节。
 func (b *boundedBuffer) String() string {
 	text := string(b.head)
-	if b.truncated {
+	if b.truncated && !b.compacted {
 		text += b.truncatedMarker() + string(b.tail)
 	}
 	return strings.ReplaceAll(strings.ToValidUTF8(text, ""), "\x00", "")
@@ -171,6 +243,14 @@ func newBufferForCapture(limit int, captureBinary bool) *boundedBuffer {
 		return newBoundedBuffer(limit)
 	}
 	return newStripBoundedBuffer(limit)
+}
+
+// newRequestBuffer 返回用于请求体（客户端请求 / 上游请求）的缓冲：在
+// newBufferForCapture 的基础上启用结构化压缩。读完后必须调用 finishCompact。
+func newRequestBuffer(limit int, captureBinary bool) *boundedBuffer {
+	b := newBufferForCapture(limit, captureBinary)
+	b.compactMode = compactUndecided
+	return b
 }
 
 // Recorder 采集一次客户端请求下所有 attempt 的载荷。
@@ -334,11 +414,12 @@ func (r *Recorder) CaptureClientRequest(storage common.BodyStorage) {
 	}
 	defer reader.Close()
 
-	buffer := newBufferForCapture(limit, r.setting.CaptureBinary)
+	buffer := newRequestBuffer(limit, r.setting.CaptureBinary)
 	if _, err := io.Copy(buffer, reader); err != nil {
 		common.SysError("relay capture: failed to read client request body: " + err.Error())
 		return
 	}
+	buffer.finishCompact()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -397,11 +478,12 @@ func (r *Recorder) CaptureUpstreamRequest(req *http.Request) {
 		return
 	}
 
-	buffer := newBufferForCapture(limit, r.setting.CaptureBinary)
+	buffer := newRequestBuffer(limit, r.setting.CaptureBinary)
 	if _, err := io.Copy(buffer, reader); err != nil {
 		common.SysError("relay capture: failed to read upstream request body: " + err.Error())
 		return
 	}
+	buffer.finishCompact()
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
