@@ -2,6 +2,7 @@ package relaycapture
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -26,8 +27,8 @@ const (
 	maxCompactInputBytes = 16 << 20
 	// compactSystemMinBytes 是 system/instructions 的最小保底预算。
 	compactSystemMinBytes = 256
-	// compactPlaceholderReserve 为省略占位元素预留的字节数。
-	compactPlaceholderReserve = 96
+	// compactPlaceholderReserve 为省略占位元素预留的字节数（最多两个：历史与锚点之后的工具轮次）。
+	compactPlaceholderReserve = 192
 	// compactOtherStringBytes 是其他非标量字段（metadata 等）里单个字符串的上限。
 	compactOtherStringBytes = 256
 	// compactTruncateSuffixMin 是截断字符串时最少要省出的字节数，否则不值得截。
@@ -166,32 +167,140 @@ func compactChatJSON(data []byte, limit int) (out []byte, ok bool) {
 	return []byte(result), true
 }
 
-// compactMessageArray 保留最新一条 user 消息及其之后的全部元素，再向前尽可能多地保留
-// 完整的近期元素，更早的元素合并为一个占位元素。最新 user 起的部分若本身超预算，
-// 则截断其中的长字符串而不是丢弃。
+// injectedTags 与前端 qaExtract.js 的 INJECTED_TAGS 保持一致：客户端往用户消息里注入的
+// 标签，不算「人写的」文本。修改任一处时必须同步另一处。
+var injectedTags = []string{
+	"system-reminder", "available-deferred-tools", "user-prompt-submit-hook",
+	"local-command-caveat", "local-command-stdout", "local-command-stderr",
+	"command-name", "command-message", "command-args",
+	"ide_opened_file", "ide_selection", "ide_diagnostics",
+	"task-notification", "environment_context", "user_instructions",
+	"skills_instructions", "collaboration_mode", "INSTRUCTIONS",
+}
+
+// injectedTagPatterns 先剥离成对标签，再剥离被截断而未闭合的标签（直到文本末尾）。
+var injectedTagPatterns = func() []*regexp.Regexp {
+	patterns := make([]*regexp.Regexp, 0, len(injectedTags)*2)
+	for _, tag := range injectedTags {
+		quoted := regexp.QuoteMeta(tag)
+		patterns = append(patterns, regexp.MustCompile(`(?s)<`+quoted+`(?:\s[^>]*)?>.*?</`+quoted+`>`))
+	}
+	for _, tag := range injectedTags {
+		patterns = append(patterns, regexp.MustCompile(`(?s)<`+regexp.QuoteMeta(tag)+`(?:\s[^>]*)?>.*$`))
+	}
+	return patterns
+}()
+
+// hasHumanText 判断一条消息/元素是否是用户亲手写的文本：role 为 user，且存在剥离注入标签后
+// 非空的文本块。tool_result、function_call_output 等不算。Gemini 的内容在 parts 里。
+func hasHumanText(elem gjson.Result) bool {
+	role := elem.Get("role").String()
+	content := elem.Get("content")
+	if !content.Exists() {
+		content = elem.Get("parts")
+	}
+	if role != "user" && !(role == "" && elem.Get("parts").Exists()) {
+		return false
+	}
+	if content.Type == gjson.String {
+		return strings.TrimSpace(stripInjectedTags(content.String())) != ""
+	}
+	if !content.IsArray() {
+		return false
+	}
+	found := false
+	content.ForEach(func(_, block gjson.Result) bool {
+		text := block
+		if block.IsObject() {
+			if typ := block.Get("type").String(); typ != "" && typ != "text" && typ != "input_text" {
+				return true
+			}
+			text = block.Get("text")
+		}
+		if text.Type == gjson.String && strings.TrimSpace(stripInjectedTags(text.String())) != "" {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func stripInjectedTags(text string) string {
+	if !strings.Contains(text, "<") {
+		return text
+	}
+	for _, pattern := range injectedTagPatterns {
+		text = pattern.ReplaceAllString(text, "")
+	}
+	return text
+}
+
+// findAnchor 返回保留起点：最后一条含人写文本的用户消息；没有时退回最后一条
+// role=user，再没有则取最后一个元素。
+func findAnchor(elems []gjson.Result) int {
+	for i := len(elems) - 1; i >= 0; i-- {
+		if hasHumanText(elems[i]) {
+			return i
+		}
+	}
+	for i := len(elems) - 1; i >= 0; i-- {
+		if elems[i].Get("role").String() == "user" {
+			return i
+		}
+	}
+	return len(elems) - 1
+}
+
+// compactMessageArray 按优先级分配预算：
+//  1. 锚点（最后一条人写的用户消息）完整保留，仅当它自己就放不下时才截断其长字符串；
+//  2. 锚点之后的轮次（assistant / tool_result 等）：放不下时先收紧字符串，仍放不下就只留
+//     最近的若干条，中间省略；
+//  3. 锚点之前的历史：从近到远尽量多保留完整元素，更早的合并为占位元素。
 func compactMessageArray(elems []gjson.Result, budget int) (string, bool) {
 	n := len(elems)
 	if n == 0 {
 		return "[]", true
 	}
-	anchor := n - 1
-	for i := n - 1; i >= 0; i-- {
-		if elems[i].Get("role").String() == "user" {
-			anchor = i
-			break
-		}
-	}
+	anchor := findAnchor(elems)
 
-	parts := make([]string, 0, n-anchor)
-	for _, e := range elems[anchor:] {
-		parts = append(parts, e.Raw)
-	}
-	latest, fit := shrinkJSONStrings(strings.Join(parts, ","), budget)
+	anchorText, fit := shrinkJSONStrings(elems[anchor].Raw, budget)
 	if !fit {
 		return "", false
 	}
+	remaining := budget - len(anchorText)
 
-	remaining := budget - len(latest)
+	// 锚点之后的轮次。
+	var after strings.Builder
+	afterElems := elems[anchor+1:]
+	if len(afterElems) > 0 {
+		parts := make([]string, 0, len(afterElems))
+		for _, e := range afterElems {
+			parts = append(parts, e.Raw)
+		}
+		joined, fitAfter := shrinkJSONStrings(strings.Join(parts, ","), remaining-1)
+		if fitAfter {
+			after.WriteString(joined)
+		} else {
+			keep := len(afterElems)
+			cost := 0
+			for keep > 0 && cost+len(afterElems[keep-1].Raw)+1 <= remaining-1 {
+				cost += len(afterElems[keep-1].Raw) + 1
+				keep--
+			}
+			droppedBytes := 0
+			for _, e := range afterElems[:keep] {
+				droppedBytes += len(e.Raw)
+			}
+			fmt.Fprintf(&after, `{"_capture_omitted":{"count":%d,"bytes":%d}}`, keep, droppedBytes)
+			for _, e := range afterElems[keep:] {
+				after.WriteByte(',')
+				after.WriteString(e.Raw)
+			}
+		}
+		remaining -= after.Len() + 1
+	}
+
 	start := anchor
 	for start > 0 {
 		cost := len(elems[start-1].Raw) + 1
@@ -215,7 +324,11 @@ func compactMessageArray(elems []gjson.Result, budget int) (string, bool) {
 		sb.WriteString(e.Raw)
 		sb.WriteByte(',')
 	}
-	sb.WriteString(latest)
+	sb.WriteString(anchorText)
+	if after.Len() > 0 {
+		sb.WriteByte(',')
+		sb.WriteString(after.String())
+	}
 	sb.WriteByte(']')
 	return sb.String(), true
 }

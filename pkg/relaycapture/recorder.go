@@ -58,6 +58,12 @@ type boundedBuffer struct {
 	compactMode int
 	collect     []byte
 	compacted   bool // head 中是结构化压缩后的完整文本，String 不再插入截断标记
+
+	// 压缩是重活（JSON 解析 + 字符串扫描），不在请求 goroutine 里做：finishCompact 只登记
+	// pendingCompact，真正的压缩由 resolveCompact 在落库 goroutine 里惰性完成。
+	// 同一个客户端请求缓冲会被多个 attempt 快照共享，故用 Once 保证只压缩一次且无数据竞争。
+	pendingCompact bool
+	compactOnce    sync.Once
 }
 
 const (
@@ -177,27 +183,39 @@ func (b *boundedBuffer) spillCollected() {
 	b.rawWrite(data)
 }
 
-// finishCompact 在请求体读完后调用：不超限则原样保留；超限则尝试结构化压缩，
-// 无法压缩（未知形态、非法 JSON、压缩后仍超限）时退回头尾截断。
+// finishCompact 在请求体读完后调用（请求 goroutine，必须廉价）：
+// 不超限则原样保留；否则登记待压缩，保留已收集的字节，留给 resolveCompact 在落库时处理。
 func (b *boundedBuffer) finishCompact() {
 	if b.compactMode != compactCollecting {
 		b.spillCollected()
 		return
 	}
-	data := b.collect
-	b.collect = nil
 	b.compactMode = compactOff
-	if len(data) <= b.limit {
-		b.head = data
+	if len(b.collect) <= b.limit {
+		b.head = b.collect
+		b.collect = nil
 		return
 	}
-	if compacted, ok := compactChatJSON(data, b.limit); ok {
-		b.head = compacted
-		b.truncated = true
-		b.compacted = true
+	b.pendingCompact = true
+}
+
+// resolveCompact 执行待定的结构化压缩，成功则用压缩结果替换 head，失败退回头尾截断。
+// 幂等且并发安全；String / Truncated 读取内容前都会调用它。
+func (b *boundedBuffer) resolveCompact() {
+	if !b.pendingCompact {
 		return
 	}
-	b.rawWrite(data)
+	b.compactOnce.Do(func() {
+		data := b.collect
+		b.collect = nil
+		if compacted, ok := compactChatJSON(data, b.limit); ok {
+			b.head = compacted
+			b.truncated = true
+			b.compacted = true
+			return
+		}
+		b.rawWrite(data)
+	})
 }
 
 // truncatedMarker 是内容中间被丢弃部分的说明，让读者明确知道不连续。
@@ -220,6 +238,7 @@ func (b *boundedBuffer) appendString(value string) {
 // 与 NUL 字节，整行写入失败、管理员只会看到「没有采集到上下文」，
 // 所以这里统一丢弃残缺字节。
 func (b *boundedBuffer) String() string {
+	b.resolveCompact()
 	text := string(b.head)
 	if b.truncated && !b.compacted {
 		text += b.truncatedMarker() + string(b.tail)
@@ -232,6 +251,7 @@ func (b *boundedBuffer) Total() int {
 }
 
 func (b *boundedBuffer) Truncated() bool {
+	b.resolveCompact()
 	return b.truncated
 }
 
@@ -633,18 +653,19 @@ func (r *Recorder) persist(snapshot *attemptSnapshot) {
 	if snapshot == nil {
 		return
 	}
-	row := snapshot.toRow()
 	gopool.Go(func() {
-		// DB 未初始化（例如单元测试或启动早期）时直接跳过，而不是让 gopool
-		// 因为 nil 指针 panic。采集失败永远不得影响主请求。
-		if model.DB == nil {
-			return
-		}
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				common.SysError("relay capture: panic while saving request payload")
 			}
 		}()
+		// DB 未初始化（例如单元测试或启动早期）时直接跳过，而不是让 gopool
+		// 因为 nil 指针 panic。采集失败永远不得影响主请求。
+		if model.DB == nil {
+			return
+		}
+		// 行构建（含结构化压缩与脱敏）是重活，放在落库 goroutine 里，不占用请求路径。
+		row := snapshot.toRow()
 		if err := model.SaveRequestPayload(row); err != nil {
 			common.SysError("relay capture: failed to save request payload: " + err.Error())
 		}

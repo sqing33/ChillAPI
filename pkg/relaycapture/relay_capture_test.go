@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -718,4 +719,57 @@ func TestStructuredCompactionSkippedWhenBodyFits(t *testing.T) {
 	buffer, text := captureRequestForTest(t, body, 48*1024)
 	assert.Equal(t, body, text)
 	assert.False(t, buffer.Truncated())
+}
+
+// 编程 Agent 的末尾几轮几乎都是只含 tool_result 的 user 消息，人写的提问在更早的轮次；
+// 锚点必须是最后一条人写的用户消息，而不是最后一条 role=user。
+func TestStructuredCompactionAnchorsOnHumanTextNotToolResult(t *testing.T) {
+	filler := strings.Repeat("tool output line ", 300)
+	toolTurns := make([]string, 0, 40)
+	for i := range 20 {
+		id := strconv.Itoa(i)
+		toolTurns = append(toolTurns,
+			`{"role":"assistant","content":[{"type":"tool_use","id":"`+id+`","name":"bash","input":{"cmd":"ls"}}]}`,
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"`+id+`","content":"`+filler+`"}]}`)
+	}
+	body := `{"model":"claude-x","system":"SYS","messages":[` +
+		`{"role":"user","content":"OLD-QUESTION ` + strings.Repeat("pad ", 3000) + `"},` +
+		`{"role":"assistant","content":"ok"},` +
+		`{"role":"user","content":[{"type":"text","text":"<system-reminder>injected only</system-reminder>"},{"type":"text","text":"HUMAN-QUESTION-MARKER"}]},` +
+		strings.Join(toolTurns, ",") + `]}`
+	require.Greater(t, len(body), 48*1024)
+
+	_, text := captureRequestForTest(t, body, 48*1024)
+	require.True(t, gjson.Valid(text))
+	assert.Contains(t, text, "HUMAN-QUESTION-MARKER", "人写的提问必须完整保留")
+	assert.NotContains(t, text, "OLD-QUESTION", "更早的历史应被省略")
+	items := gjson.Get(text, "messages").Array()
+	assert.True(t, items[0].Get("_capture_omitted").Exists(), "历史被省略时必须有占位")
+	last := items[len(items)-1]
+	assert.Equal(t, "user", last.Get("role").String(), "最近的工具轮次也应尽量保留")
+
+	// 只含注入标签的 user 消息不是人写的：无人写文本时退回最后一条 user。
+	onlyInjected := `{"messages":[{"role":"user","content":"<system-reminder>` + strings.Repeat("r ", 3000) + `</system-reminder>"}]}`
+	_, fallback := captureRequestForTest(t, onlyInjected, 2048)
+	assert.True(t, gjson.Valid(fallback))
+}
+
+// 压缩在落库 goroutine 里惰性执行；同一缓冲被多个 attempt 快照并发读取时必须无竞争。
+func TestStructuredCompactionIsLazyAndRaceFree(t *testing.T) {
+	body := `{"messages":[{"role":"user","content":"` + strings.Repeat("q ", 5000) + `LATEST"}]}`
+	buffer := newRequestBuffer(2048, false)
+	_, err := io.Copy(buffer, strings.NewReader(body))
+	require.NoError(t, err)
+	buffer.finishCompact()
+	assert.False(t, buffer.compacted, "finishCompact 不得在请求路径上完成压缩")
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			assert.True(t, gjson.Valid(buffer.String()))
+			assert.True(t, buffer.Truncated())
+		})
+	}
+	wg.Wait()
+	assert.True(t, buffer.compacted)
 }
