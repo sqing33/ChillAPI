@@ -599,7 +599,7 @@
     "任务 ID": "ID de la tâche",
     "任务ID": "ID de tâche",
     "任务历史": "",
-    "任务插件": "",
+    "任务插件": "Plugin de tâche",
     "任务插件设置已更新": "",
     "任务日志": "Tâches",
     "任务状态": "Statut de la tâche",
@@ -4614,5 +4614,8 @@
   "头像已更新": "Avatar mis à jour",
   "头像已移除": "Avatar supprimé",
   "请选择图片文件": "Veuillez choisir un fichier image",
-  "头像": "Avatar"
+  "头像": "Avatar",
+  "请选择任务插件": "Veuillez sélectionner un plugin de tâche",
+  "插件支持的模型：{{models}}": "Modèles pris en charge par le plugin : {{models}}",
+  "该渠道的请求交由所选任务插件处理": "Les requêtes de ce canal sont traitées par le plugin de tâche sélectionné"
 }

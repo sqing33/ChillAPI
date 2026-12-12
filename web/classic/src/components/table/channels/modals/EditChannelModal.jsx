@@ -107,6 +107,8 @@ const REGION_EXAMPLE = {
 };
 const UPSTREAM_DETECTED_MODEL_PREVIEW_LIMIT = 8;
 const ADVANCED_SETTINGS_EXPANDED_KEY = 'channel-advanced-settings-expanded';
+// 通用任务插件渠道（constant.ChannelTypeTaskPlugin），插件由 setting.task_plugin_key 指定
+const TASK_PLUGIN_CHANNEL_TYPE = 61;
 
 const PARAM_OVERRIDE_LEGACY_TEMPLATE = {
   temperature: 0,
@@ -247,6 +249,8 @@ const EditChannelModal = (props) => {
     pass_through_body_enabled: false,
     system_prompt: '',
     system_prompt_override: false,
+    // 仅类型 61（任务插件渠道）：存入 setting.task_plugin_key
+    task_plugin_key: '',
     settings: '',
     quota_query_preset_id: '',
     quota_query_credential_mode: '',
@@ -283,6 +287,7 @@ const EditChannelModal = (props) => {
   const [inputs, setInputs] = useState(originInputs);
   const [originModelOptions, setOriginModelOptions] = useState([]);
   const [modelOptions, setModelOptions] = useState([]);
+  const [taskPluginOptions, setTaskPluginOptions] = useState([]);
   const [groupOptions, setGroupOptions] = useState([]);
   const [basicModels, setBasicModels] = useState([]);
   const [fullModels, setFullModels] = useState([]);
@@ -964,6 +969,7 @@ const EditChannelModal = (props) => {
           data.system_prompt = parsedSettings.system_prompt || '';
           data.system_prompt_override =
             parsedSettings.system_prompt_override || false;
+          data.task_plugin_key = parsedSettings.task_plugin_key || '';
         } catch (error) {
           console.error('解析渠道设置失败:', error);
           data.force_format = false;
@@ -972,6 +978,7 @@ const EditChannelModal = (props) => {
           data.pass_through_body_enabled = false;
           data.system_prompt = '';
           data.system_prompt_override = false;
+          data.task_plugin_key = '';
         }
       } else {
         data.force_format = false;
@@ -980,6 +987,7 @@ const EditChannelModal = (props) => {
         data.pass_through_body_enabled = false;
         data.system_prompt = '';
         data.system_prompt_override = false;
+        data.task_plugin_key = '';
       }
 
       if (data.settings) {
@@ -1384,6 +1392,21 @@ const EditChannelModal = (props) => {
       doubaoApiClickCountRef.current = 0;
       setDoubaoApiEditUnlocked(false);
     }
+  }, [inputs.type]);
+
+  useEffect(() => {
+    if (inputs.type !== TASK_PLUGIN_CHANNEL_TYPE) {
+      return;
+    }
+    API.get('/api/task_plugin_options', { skipErrorHandler: true })
+      .then((res) => {
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          setTaskPluginOptions(res.data.data);
+        }
+      })
+      .catch(() => {
+        // 无 task_plugin.bind 权限或接口失败时保留手动输入
+      });
   }, [inputs.type]);
 
   useEffect(() => {
@@ -1886,6 +1909,14 @@ const EditChannelModal = (props) => {
       system_prompt: localInputs.system_prompt || '',
       system_prompt_override: localInputs.system_prompt_override || false,
     };
+    if (localInputs.type === TASK_PLUGIN_CHANNEL_TYPE) {
+      const taskPluginKey = (localInputs.task_plugin_key || '').trim();
+      if (!taskPluginKey) {
+        showInfo(t('请选择任务插件'));
+        return;
+      }
+      channelExtraSettings.task_plugin_key = taskPluginKey;
+    }
     localInputs.setting = JSON.stringify(channelExtraSettings);
 
     // 处理 settings 字段（包括企业账户设置和字段透传控制）
@@ -2034,6 +2065,7 @@ const EditChannelModal = (props) => {
     delete localInputs.pass_through_body_enabled;
     delete localInputs.system_prompt;
     delete localInputs.system_prompt_override;
+    delete localInputs.task_plugin_key;
     delete localInputs.is_enterprise_account;
     // 顶层的 vertex_key_type 不应发送给后端
     delete localInputs.vertex_key_type;
@@ -2321,6 +2353,9 @@ const EditChannelModal = (props) => {
         label: opt.label,
       })),
     [],
+  );
+  const selectedTaskPlugin = taskPluginOptions.find(
+    (plugin) => plugin.key === inputs.task_plugin_key,
   );
 
   const renderChannelOption = (renderProps) => {
@@ -3319,6 +3354,36 @@ const EditChannelModal = (props) => {
                         onChange={(value) => handleInputChange('type', value)}
                         disabled={isIonetLocked}
                       />
+
+                      {inputs.type === TASK_PLUGIN_CHANNEL_TYPE && (
+                        <Form.Select
+                          field='task_plugin_key'
+                          label={t('任务插件')}
+                          placeholder={t('请选择任务插件')}
+                          rules={[
+                            { required: true, message: t('请选择任务插件') },
+                          ]}
+                          optionList={taskPluginOptions.map((plugin) => ({
+                            value: plugin.key,
+                            label: plugin.name
+                              ? `${plugin.name} (${plugin.key})`
+                              : plugin.key,
+                          }))}
+                          style={{ width: '100%' }}
+                          filter={selectFilter}
+                          allowCreate
+                          onChange={(value) =>
+                            handleInputChange('task_plugin_key', value)
+                          }
+                          extraText={
+                            selectedTaskPlugin?.models?.length
+                              ? t('插件支持的模型：{{models}}', {
+                                  models: selectedTaskPlugin.models.join(', '),
+                                })
+                              : t('该渠道的请求交由所选任务插件处理')
+                          }
+                        />
+                      )}
 
                       {inputs.type === 57 && (
                         <Banner

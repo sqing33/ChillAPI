@@ -590,7 +590,7 @@
     "任务 ID": "ID tác vụ",
     "任务ID": "ID tác vụ",
     "任务历史": "",
-    "任务插件": "",
+    "任务插件": "Plugin tác vụ",
     "任务插件设置已更新": "",
     "任务日志": "Nhật ký tác vụ",
     "任务状态": "Trạng thái",
@@ -5125,5 +5125,8 @@
   "头像已更新": "Đã cập nhật ảnh đại diện",
   "头像已移除": "Đã xóa ảnh đại diện",
   "请选择图片文件": "Vui lòng chọn tệp ảnh",
-  "头像": "Ảnh đại diện"
+  "头像": "Ảnh đại diện",
+  "请选择任务插件": "Vui lòng chọn plugin tác vụ",
+  "插件支持的模型：{{models}}": "Các mô hình plugin hỗ trợ: {{models}}",
+  "该渠道的请求交由所选任务插件处理": "Yêu cầu của kênh này được xử lý bởi plugin tác vụ đã chọn"
 }

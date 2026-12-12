@@ -575,7 +575,7 @@
     "任务 ID": "Task ID",
     "任务ID": "Task ID",
     "任务历史": "",
-    "任务插件": "",
+    "任务插件": "Task Plugin",
     "任务插件设置已更新": "",
     "任务日志": "Task Logs",
     "任务状态": "Status",
@@ -4743,5 +4743,8 @@
   "头像已更新": "Avatar updated",
   "头像已移除": "Avatar removed",
   "请选择图片文件": "Please choose an image file",
-  "头像": "Avatar"
+  "头像": "Avatar",
+  "请选择任务插件": "Please select a task plugin",
+  "插件支持的模型：{{models}}": "Models supported by the plugin: {{models}}",
+  "该渠道的请求交由所选任务插件处理": "Requests on this channel are handled by the selected task plugin"
 }
