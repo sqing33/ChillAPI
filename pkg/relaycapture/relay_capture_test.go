@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -154,6 +155,21 @@ func TestBoundedBufferKeepsHeadAndTail(t *testing.T) {
 	assert.Contains(t, out, "LATEST-QUESTION-MARKER", "结尾必须保留")
 	assert.Contains(t, out, "truncated", "中间必须有截断标记")
 	assert.NotContains(t, out, strings.Repeat("h", 200), "大段中间内容应被丢弃")
+}
+
+// 截断点切在多字节字符中间时，输出仍须是合法 UTF-8 且不含 NUL，
+// 否则 PostgreSQL 拒绝整行（SQLSTATE 22021），这次请求的上下文全部丢失。
+func TestBoundedBufferOutputIsValidUTF8ForPostgres(t *testing.T) {
+	// 上限 102：head 61 字节、tail 41 字节，都不是 3 的倍数，必然切在三字节汉字中间。
+	buffer := newBoundedBuffer(102)
+	_, err := buffer.Write([]byte(strings.Repeat("中文正文", 200) + "\x00"))
+	require.NoError(t, err)
+
+	out := buffer.String()
+	assert.True(t, buffer.Truncated())
+	assert.True(t, utf8.ValidString(out), "截断后输出必须是合法 UTF-8")
+	assert.NotContains(t, out, "\x00", "PostgreSQL text 列不接受 NUL 字节")
+	assert.Contains(t, out, "中文", "合法字符必须保留")
 }
 
 func TestCaptureClientRequestDoesNotDisturbStorageCursor(t *testing.T) {

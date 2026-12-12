@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-
+	"strings"
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
@@ -141,12 +141,18 @@ func (b *boundedBuffer) appendString(value string) {
 	_, _ = b.Write(common.StringToByteSlice(value))
 }
 
-// String 返回可展示内容。超限时返回 head + 标记 + tail。
+// String 返回可展示、可落库的内容。超限时返回 head + 标记 + tail。
+//
+// head/tail 按字节切分，截断点可能落在多字节字符中间（中文正文必然遇到），
+// 上游原始字节也不保证是合法 UTF-8。PostgreSQL 的 text 列会拒绝非法 UTF-8
+// 与 NUL 字节，整行写入失败、管理员只会看到「没有采集到上下文」，
+// 所以这里统一丢弃残缺字节。
 func (b *boundedBuffer) String() string {
-	if !b.truncated {
-		return string(b.head)
+	text := string(b.head)
+	if b.truncated {
+		text += b.truncatedMarker() + string(b.tail)
 	}
-	return string(b.head) + b.truncatedMarker() + string(b.tail)
+	return strings.ReplaceAll(strings.ToValidUTF8(text, ""), "\x00", "")
 }
 
 func (b *boundedBuffer) Total() int {
