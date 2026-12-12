@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect, useRef, useState } from 'react';
 import { Tag, Typography } from '@douyinfe/semi-ui';
 import { formatBytes } from './inlineImages';
+import { stripInjectedTags } from './qaExtract';
 
 const { Text } = Typography;
 
@@ -45,7 +46,25 @@ const PART_TEXT_STYLE = {
   fontFamily: 'inherit',
 };
 
-const PartView = ({ part, t }) => {
+export const PartView = ({ part, t }) => {
+  if (part.kind === 'omitted') {
+    return (
+      <div
+        className='text-center my-1'
+        style={{
+          borderTop: '1px dashed var(--semi-color-border)',
+          paddingTop: 4,
+        }}
+      >
+        <Text type='warning' size='small'>
+          {t('已省略 {{count}} 条较早消息（{{bytes}}）', {
+            count: part.count,
+            bytes: formatBytes(part.bytes),
+          })}
+        </Text>
+      </div>
+    );
+  }
   if (part.kind === 'gap') {
     return (
       <div
@@ -137,6 +156,7 @@ const MessageItem = React.forwardRef(({ item, defaultExpanded, t }, ref) => {
       <div className='flex items-center justify-between mb-1'>
         <Tag color={meta.color} size='small' type='light'>
           {t(meta.label)}
+          {item.inferred ? t('（推断）') : ''}
         </Tag>
         <Text type='tertiary' size='small'>
           {t('{{count}} 字符', { count: chars })}
@@ -181,12 +201,18 @@ MessageItem.displayName = 'MessageItem';
 const ConversationView = ({ conversation, t }) => {
   const containerRef = useRef(null);
   const anchorRef = useRef(null);
-  const { items, tools, footer, direction } = conversation;
+  const { items, tools, toolsOmittedBytes, footer, direction } = conversation;
 
+  // 锚点是最后一条「人写的」用户消息：只含 tool_result 或注入标签的 user 轮次不算。
   let anchorIndex = -1;
   if (direction === 'request') {
+    const isHumanTurn = (item) =>
+      item.role === 'user' &&
+      item.parts.some(
+        (part) => part.kind === 'text' && stripInjectedTags(part.text).text,
+      );
     for (let i = items.length - 1; i >= 0; i -= 1) {
-      if (items[i].role === 'user') {
+      if (isHumanTurn(items[i])) {
         anchorIndex = i;
         break;
       }
@@ -197,7 +223,9 @@ const ConversationView = ({ conversation, t }) => {
     const container = containerRef.current;
     const anchor = anchorRef.current;
     if (container && anchor) {
-      container.scrollTop = anchor.offsetTop - container.offsetTop - 8;
+      // 容器是 position:relative，anchor.offsetTop 已经相对容器顶部；
+      // 再减 container.offsetTop（容器相对弹窗的位置）会少滚一截。
+      container.scrollTop = anchor.offsetTop - 8;
     }
   }, [conversation]);
 
@@ -222,6 +250,11 @@ const ConversationView = ({ conversation, t }) => {
               count: tools.length,
               names: tools.join(', '),
             })}
+            {toolsOmittedBytes > 0
+              ? t('（另有工具定义 {{bytes}} 已省略）', {
+                  bytes: formatBytes(toolsOmittedBytes),
+                })
+              : ''}
           </Text>
         </div>
       ) : null}

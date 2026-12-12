@@ -40,6 +40,7 @@ import {
 import { prettifyBody } from './prettifyBody';
 import { buildConversation } from './payloadConversation';
 import ConversationView from './ConversationView';
+import QuestionAnswerView from './QuestionAnswerView';
 import { extractInlineImages, formatBytes } from './inlineImages';
 
 const { Text } = Typography;
@@ -122,6 +123,19 @@ const BodyBlock = ({ title, body, truncated, bytes, t }) => {
     [view, withoutImages],
   );
 
+  // 截断后若正文仍是合法 JSON，说明是精简（省略旧消息、缩短长文本）而非首尾截断。
+  const compacted = useMemo(() => {
+    if (!truncated || !body) {
+      return false;
+    }
+    try {
+      JSON.parse(body);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [truncated, body]);
+
   // 复制始终是原始正文，不受当前视图影响。
   const handleCopy = useCallback(async () => {
     if (!body) {
@@ -166,10 +180,17 @@ const BodyBlock = ({ title, body, truncated, bytes, t }) => {
           type='warning'
           closeIcon={null}
           className='mb-2'
-          description={t(
-            '内容已截断，原始 {{bytes}}。开头与结尾保留，中间以大段文本省略标记跳过。',
-            { bytes: formatBytes(bytes) },
-          )}
+          description={
+            compacted
+              ? t(
+                  '内容过大已精简，原始 {{bytes}}。较早的消息被省略，工具定义只保留名称，过长的文本已截断。',
+                  { bytes: formatBytes(bytes) },
+                )
+              : t(
+                  '内容已截断，原始 {{bytes}}。开头与结尾保留，中间以大段文本省略标记跳过。',
+                  { bytes: formatBytes(bytes) },
+                )
+          }
         />
       ) : null}
       <div className='flex justify-between items-center mb-1'>
@@ -424,7 +445,11 @@ const RequestPayloadModal = ({ visible, target, onClose, t }) => {
               // 让 Tab 内容区继承剩余高度，BodyBlock 才能用 flex:1 撑满。
               className='payload-tabs'
               style={{ flex: 1, minHeight: 0 }}
+              defaultActiveKey='qa'
             >
+              <TabPane tab={t('本次问答')} itemKey='qa'>
+                <QuestionAnswerView attempt={current} t={t} />
+              </TabPane>
               <TabPane tab={t('客户端请求')} itemKey='client'>
                 <BodyBlock
                   title={t('客户端原始请求体')}

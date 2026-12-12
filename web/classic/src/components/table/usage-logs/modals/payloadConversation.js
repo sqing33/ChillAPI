@@ -29,12 +29,31 @@ For commercial licensing, please contact support@quantumnous.com
  * 流式响应则逐帧解析，开头与结尾的完整帧都会被拼进去，中间插入 gap 片段。
  * 无法识别时返回 null，调用方回退到格式化视图。永不抛错。
  *
- * 片段 kind：text | reasoning | tool_call | tool_result | image | other | gap
+ * 后端对大请求体有两种截断形态，这里都要识别：
+ *   - 旧版：开头 + `...[truncated N bytes]...` + 结尾，不是合法 JSON；
+ *   - 精简版：仍是合法 JSON，被省略的一段消息变成单个
+ *     `{"_capture_omitted":{"count":N,"bytes":B}}` 元素，tools 只剩 name，
+ *     长字符串以 `…[truncated N bytes]` 结尾。
+ *
+ * 片段 kind：text | reasoning | tool_call | tool_result | image | other | gap | omitted
  */
 
 import { splitTruncationMarker } from './prettifyBody';
 
 const MAX_OTHER_PART_CHARS = 2000;
+
+// 精简版请求体里，被省略的一段消息/条目由该键标记。
+export const OMITTED_KEY = '_capture_omitted';
+
+const omittedInfo = (entry) => ({
+  count: Number(entry[OMITTED_KEY]?.count) || 0,
+  bytes: Number(entry[OMITTED_KEY]?.bytes) || 0,
+});
+
+const omittedItem = (entry) => ({
+  role: 'gap',
+  parts: [{ kind: 'omitted', ...omittedInfo(entry) }],
+});
 
 const tryParse = (text) => {
   try {
@@ -80,7 +99,7 @@ const closersFor = (text) => {
  * 修复被截断的 JSON 开头：保留半截字符串（而不是整段丢弃），
  * 补齐括号；仍然失败就逐个丢掉尾部的逗号分隔成员后重试。
  */
-const salvageTruncatedHead = (head) => {
+export const salvageTruncatedHead = (head) => {
   let candidate = head;
   for (let attempt = 0; attempt < 8; attempt += 1) {
     let body = candidate;
@@ -143,6 +162,8 @@ const toParts = (content) => {
       parts.push({ kind: 'text', text: block });
     } else if (!block || typeof block !== 'object') {
       continue;
+    } else if (block[OMITTED_KEY]) {
+      parts.push({ kind: 'omitted', ...omittedInfo(block) });
     } else if (typeof block.thinking === 'string' || block.type === 'reasoning') {
       const text =
         typeof block.thinking === 'string'
@@ -194,7 +215,42 @@ const messageToItem = (message) => {
       text: prettyJSON(call.function?.arguments ?? call.arguments),
     });
   }
-  return { role: message.role || 'unknown', parts };
+  // Gemini 的助手角色叫 model。
+  const role = message.role === 'model' ? 'assistant' : message.role;
+  return { role: role || 'unknown', parts };
+};
+
+const OPPOSITE_ROLE = { user: 'assistant', assistant: 'user', tool: 'assistant' };
+
+/**
+ * 截断后的消息可能丢掉 role（客户端 JSON 按键排序，content 在 role 之前）。
+ * 缺 role 的消息按内容线索、前一条、后一条依次推断，并标记 inferred。
+ */
+const inferMissingRoles = (items) => {
+  items.forEach((item, index) => {
+    if (item.role !== 'unknown') {
+      return;
+    }
+    const kinds = new Set(item.parts.map((part) => part.kind));
+    const prev = items[index - 1];
+    const next = items[index + 1];
+    let role = null;
+    if (kinds.has('tool_result')) {
+      role = 'user';
+    } else if (kinds.has('tool_call') || kinds.has('reasoning')) {
+      role = 'assistant';
+    } else if (prev && OPPOSITE_ROLE[prev.role]) {
+      role = OPPOSITE_ROLE[prev.role];
+    } else if (next && OPPOSITE_ROLE[next.role]) {
+      role = OPPOSITE_ROLE[next.role];
+    } else if (index === 0) {
+      role = 'user';
+    }
+    if (role) {
+      item.role = role;
+      item.inferred = true;
+    }
+  });
 };
 
 const toolNames = (tools) =>
@@ -213,10 +269,18 @@ const requestFromObject = (obj) => {
     items.push({ role: 'system', parts: systemParts });
   }
 
-  if (Array.isArray(obj.messages)) {
-    for (const message of obj.messages) {
-      if (message && typeof message === 'object') {
-        items.push(messageToItem(message));
+  const systemInstruction = obj.systemInstruction ?? obj.system_instruction;
+  const geminiSystem = toParts(systemInstruction?.parts);
+  if (geminiSystem.length > 0) {
+    items.push({ role: 'system', parts: geminiSystem });
+  }
+
+  if (Array.isArray(obj.messages) || Array.isArray(obj.contents)) {
+    for (const message of obj.messages ?? obj.contents) {
+      if (message?.[OMITTED_KEY]) {
+        items.push(omittedItem(message));
+      } else if (message && typeof message === 'object') {
+        items.push(messageToItem(message.parts ? { ...message, content: message.parts } : message));
       }
     }
   } else if (typeof obj.input === 'string') {
@@ -226,7 +290,9 @@ const requestFromObject = (obj) => {
       if (!entry || typeof entry !== 'object') {
         continue;
       }
-      if (entry.role) {
+      if (entry[OMITTED_KEY]) {
+        items.push(omittedItem(entry));
+      } else if (entry.role) {
         items.push(messageToItem(entry));
       } else if (entry.type === 'function_call') {
         items.push({ role: 'assistant', parts: toParts([entry]) });
@@ -240,15 +306,22 @@ const requestFromObject = (obj) => {
     return null;
   }
 
-  return { direction: 'request', items, tools: toolNames(obj.tools) };
+  inferMissingRoles(items);
+  return {
+    direction: 'request',
+    items,
+    tools: toolNames(obj.tools),
+    toolsOmittedBytes: Number(obj._capture_tools_omitted_bytes) || 0,
+  };
 };
 
 const usageText = (usage) => {
   if (!usage || typeof usage !== 'object') {
     return '';
   }
-  const input = usage.prompt_tokens ?? usage.input_tokens;
-  const output = usage.completion_tokens ?? usage.output_tokens;
+  const input = usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokenCount;
+  const output =
+    usage.completion_tokens ?? usage.output_tokens ?? usage.candidatesTokenCount;
   if (input === undefined && output === undefined) {
     return '';
   }
@@ -268,6 +341,9 @@ const responseFromObject = (obj) => {
   } else if (Array.isArray(obj.content)) {
     item = { role: 'assistant', parts: toParts(obj.content) };
     stop = obj.stop_reason || '';
+  } else if (Array.isArray(obj.candidates) && obj.candidates[0]?.content) {
+    item = { role: 'assistant', parts: toParts(obj.candidates[0].content.parts) };
+    stop = obj.candidates[0].finishReason || '';
   } else if (Array.isArray(obj.output)) {
     const parts = [];
     for (const entry of obj.output) {
@@ -284,7 +360,7 @@ const responseFromObject = (obj) => {
     direction: 'response',
     items: [item],
     tools: [],
-    footer: [stop, usageText(obj.usage)].filter(Boolean).join(' · '),
+    footer: [stop, usageText(obj.usage ?? obj.usageMetadata)].filter(Boolean).join(' · '),
   };
 };
 
