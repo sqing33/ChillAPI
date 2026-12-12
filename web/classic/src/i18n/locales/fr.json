@@ -4570,7 +4570,9 @@
     "超出即截断并标记。上限受 MySQL TEXT 列限制，不应超过 60000。": "Le contenu excédentaire est tronqué et signalé. Limité par la colonne TEXT MySQL, il ne doit pas dépasser 60000.",
     "0 表示不自动清理。每次请求最多占用三份正文。": "0 signifie aucun nettoyage automatique. Chaque requête peut stocker jusqu'à trois charges.",
     "会话切分间隔（分钟）": "Intervalle de session (minutes)",
-    "超过该间隔无新请求即视为新会话。": "Un intervalle plus long démarre une nouvelle session."
+    "超过该间隔无新请求即视为新会话。": "Un intervalle plus long démarre une nouvelle session.",
+    "令牌消耗占比": "Ratio de consommation des jetons",
+    "未知令牌": "Jeton inconnu"
   },
   "启用TTS": "Activer TTS",
   "启用ASR": "Activer ASR",

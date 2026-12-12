@@ -133,3 +133,67 @@ func TestGetUserFlowQuotaDatesRejectsInvalidTimeRange(t *testing.T) {
 	require.False(t, payload.Success)
 	require.Equal(t, "invalid start_timestamp", payload.Message)
 }
+
+type tokenQuotaResponse struct {
+	Success bool                   `json:"success"`
+	Message string                 `json:"message"`
+	Data    []model.TokenQuotaData `json:"data"`
+}
+
+func decodeTokenQuotaResponse(t *testing.T, recorder *httptest.ResponseRecorder) tokenQuotaResponse {
+	t.Helper()
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var payload tokenQuotaResponse
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	require.True(t, payload.Success, payload.Message)
+	return payload
+}
+
+func TestGetAllTokenQuotaDatesReturnsEveryToken(t *testing.T) {
+	setupFlowControllerTestDB(t)
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/tokens?start_timestamp=1000&end_timestamp=2000", nil)
+
+	GetAllTokenQuotaDates(ctx)
+
+	payload := decodeTokenQuotaResponse(t, recorder)
+	require.Equal(t, []model.TokenQuotaData{
+		{TokenID: 11, TokenName: "primary", Count: 2, Quota: 100, TokenUsed: 40},
+		{TokenID: 22, TokenName: "backup", Count: 1, Quota: 70, TokenUsed: 30},
+	}, payload.Data)
+}
+
+func TestGetUserTokenQuotaDatesRestrictsToAuthenticatedUser(t *testing.T) {
+	setupFlowControllerTestDB(t)
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Set("id", 2)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/tokens/self?start_timestamp=1000&end_timestamp=2000", nil)
+
+	GetUserTokenQuotaDates(ctx)
+
+	payload := decodeTokenQuotaResponse(t, recorder)
+	require.Equal(t, []model.TokenQuotaData{
+		{TokenID: 22, TokenName: "backup", Count: 1, Quota: 70, TokenUsed: 30},
+	}, payload.Data)
+}
+
+func TestGetUserTokenQuotaDatesRejectsRangeOverOneMonth(t *testing.T) {
+	setupFlowControllerTestDB(t)
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Set("id", 1)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/tokens/self?start_timestamp=1000&end_timestamp=2700000", nil)
+
+	GetUserTokenQuotaDates(ctx)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var payload tokenQuotaResponse
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
+	require.False(t, payload.Success)
+	require.Equal(t, "时间跨度不能超过 1 个月", payload.Message)
+}

@@ -447,6 +447,68 @@ export const useDashboardCharts = (
     },
   });
 
+  // ===== 令牌消耗占比(各令牌的额度消耗占比,饼图) =====
+  // 数据来自 /api/data/tokens，与模型维度的饼图相互独立，因此单独维护一份 spec。
+  const [spec_token_pie, setSpecTokenPie] = useState({
+    type: 'pie',
+    background: DASHBOARD_CHART_BACKGROUND,
+    data: [
+      {
+        id: 'tokenPieData',
+        values: [],
+      },
+    ],
+    outerRadius: 0.8,
+    innerRadius: 0.5,
+    padAngle: 0.6,
+    valueField: 'value',
+    categoryField: 'type',
+    pie: {
+      style: {
+        cornerRadius: 10,
+      },
+      state: {
+        hover: {
+          outerRadius: 0.85,
+          stroke: '#000',
+          lineWidth: 1,
+        },
+        selected: {
+          outerRadius: 0.85,
+          stroke: '#000',
+          lineWidth: 1,
+        },
+      },
+    },
+    title: {
+      visible: true,
+      text: t('令牌消耗占比'),
+      subtext: `${t('总计')}：${renderQuota(0, 2)}`,
+    },
+    legends: {
+      visible: true,
+      orient: 'left',
+    },
+    label: {
+      visible: true,
+      // 扇区按原始额度成比例，这里只负责把数值格式化成金额。
+      formatMethod: (value, datum) => renderQuota(datum['rawQuota'] || 0, 2),
+    },
+    tooltip: {
+      mark: {
+        content: [
+          {
+            key: (datum) => datum['type'],
+            value: (datum) => renderQuota(datum['rawQuota'] || 0, 4),
+          },
+        ],
+      },
+    },
+    color: {
+      specified: {},
+    },
+  });
+
   // ========== Admin: 用户消耗排行 ==========
   const [spec_user_rank, setSpecUserRank] = useState({
     type: 'bar',
@@ -899,6 +961,63 @@ export const useDashboardCharts = (
     [dataExportDefaultTime, t],
   );
 
+  // ========== 令牌维度图表数据处理 ==========
+  // 令牌名不保证唯一（同一用户可以建同名令牌），所以同名时并上归属用户名，
+  // 仍然撞名的再加序号，保证每个令牌各自成扇区而不是被图例合并。
+  const updateTokenChartData = useCallback(
+    (data) => {
+      const usedLabels = new Set();
+      const labels = data.map((item) => {
+        const tokenId = item.token_id || 0;
+        let base;
+        if (tokenId === 0) {
+          base = t('未知令牌');
+        } else if (!item.token_name) {
+          base = `#${tokenId}`;
+        } else {
+          base = item.owner_name
+            ? `${item.token_name}（${item.owner_name}）`
+            : item.token_name;
+        }
+        let label = base;
+        let suffix = 2;
+        while (usedLabels.has(label)) {
+          label = `${base} #${suffix++}`;
+        }
+        usedLabels.add(label);
+        return label;
+      });
+
+      const totalQuota = data.reduce((sum, item) => sum + (item.quota || 0), 0);
+      const tokenColors = {};
+      const tokenPieValues = data
+        .map((item, index) => ({ item, label: labels[index] }))
+        .filter(({ item }) => (item.quota || 0) > 0)
+        .map(({ item, label }) => {
+          tokenColors[label] = modelToColor(label);
+          return {
+            type: label,
+            value: item.quota,
+            rawQuota: item.quota,
+          };
+        })
+        .sort((a, b) => b.rawQuota - a.rawQuota);
+
+      setSpecTokenPie((prev) => ({
+        ...prev,
+        data: [{ id: 'tokenPieData', values: tokenPieValues }],
+        title: {
+          ...prev.title,
+          subtext: `${t('总计')}：${renderQuota(totalQuota, 2)}`,
+        },
+        color: {
+          specified: tokenColors,
+        },
+      }));
+    },
+    [t],
+  );
+
   // ========== 初始化图表主题 ==========
   useEffect(() => {
     initVChartSemiTheme({
@@ -911,12 +1030,14 @@ export const useDashboardCharts = (
     spec_line,
     spec_tokens_bar,
     spec_tokens_pie,
+    spec_token_pie,
     spec_model_line,
     spec_rank_bar,
     spec_user_rank,
     spec_user_trend,
     updateChartData,
     updateUserChartData,
+    updateTokenChartData,
     generateModelColors,
   };
 };

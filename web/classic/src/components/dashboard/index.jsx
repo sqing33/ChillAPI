@@ -92,6 +92,13 @@ const Dashboard = () => {
     }
   };
 
+  // 令牌饼图有自己的数据源：查询失败或该时间段没有用量时也要刷新，
+  // 否则会一直显示上一次搜索条件留下的结果。
+  const loadTokenData = async () => {
+    const tokenData = await dashboardData.loadTokenQuotaData();
+    dashboardCharts.updateTokenChartData(tokenData || []);
+  };
+
   const initChart = async () => {
     await dashboardData.loadQuotaData().then((data) => {
       if (data && data.length > 0) {
@@ -99,6 +106,7 @@ const Dashboard = () => {
       }
     });
     await loadUserData();
+    await loadTokenData();
   };
 
   const handleRefresh = async () => {
@@ -107,11 +115,13 @@ const Dashboard = () => {
       dashboardCharts.updateChartData(data);
     }
     await loadUserData();
+    await loadTokenData();
   };
 
   const handleSearchConfirm = async () => {
     await dashboardData.handleSearchConfirm(dashboardCharts.updateChartData);
     await loadUserData();
+    await loadTokenData();
   };
 
   // ========== 数据准备 ==========
@@ -185,6 +195,7 @@ const Dashboard = () => {
             spec_line={dashboardCharts.spec_line}
             spec_tokens_bar={dashboardCharts.spec_tokens_bar}
             spec_tokens_pie={dashboardCharts.spec_tokens_pie}
+            spec_token_pie={dashboardCharts.spec_token_pie}
             spec_model_line={dashboardCharts.spec_model_line}
             spec_pie={dashboardCharts.spec_pie}
             spec_rank_bar={dashboardCharts.spec_rank_bar}

@@ -28,6 +28,7 @@ const ChartsPanel = ({
   spec_line,
   spec_tokens_bar,
   spec_tokens_pie,
+  spec_token_pie,
   spec_model_line,
   spec_pie,
   spec_rank_bar,
@@ -57,6 +58,7 @@ const ChartsPanel = ({
           >
             <TabPane tab={<span>{t('消耗量')}</span>} itemKey='7' />
             <TabPane tab={<span>{t('消耗量占比')}</span>} itemKey='8' />
+            <TabPane tab={<span>{t('令牌消耗占比')}</span>} itemKey='9' />
             <TabPane tab={<span>{t('消耗分布')}</span>} itemKey='1' />
             <TabPane tab={<span>{t('调用趋势')}</span>} itemKey='2' />
             <TabPane tab={<span>{t('调用次数分布')}</span>} itemKey='3' />
@@ -94,6 +96,14 @@ const ChartsPanel = ({
             className='dashboard-vchart'
             style={{ background: 'transparent' }}
             spec={spec_tokens_pie}
+            option={CHART_CONFIG}
+          />
+        )}
+        {activeChartTab === '9' && (
+          <VChart
+            className='dashboard-vchart'
+            style={{ background: 'transparent' }}
+            spec={spec_token_pie}
             option={CHART_CONFIG}
           />
         )}

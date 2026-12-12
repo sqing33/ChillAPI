@@ -234,6 +234,30 @@ export const useDashboardData = (userState, userDispatch, statusState) => {
     }
   }, [inputs, isAdminUser]);
 
+  // 按令牌维度聚合用量，供「令牌消耗占比」饼图使用。
+  // 管理员看全局（可按用户名筛选），普通用户只看自己的令牌。
+  const loadTokenQuotaData = useCallback(async () => {
+    try {
+      const { start_timestamp, end_timestamp, username } = inputs;
+      const localStartTimestamp = Date.parse(start_timestamp) / 1000;
+      const localEndTimestamp = Date.parse(end_timestamp) / 1000;
+      const url = isAdminUser
+        ? `/api/data/tokens?start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}&username=${username}`
+        : `/api/data/tokens/self?start_timestamp=${localStartTimestamp}&end_timestamp=${localEndTimestamp}`;
+      const res = await API.get(url);
+      const { success, message, data } = res.data;
+      if (success) {
+        return data || [];
+      } else {
+        showError(message);
+        return [];
+      }
+    } catch (err) {
+      console.error(err);
+      return [];
+    }
+  }, [inputs, isAdminUser]);
+
   const getUserData = useCallback(async () => {
     let res = await API.get(`/api/user/self`);
     const { success, message, data } = res.data;
@@ -333,6 +357,7 @@ export const useDashboardData = (userState, userDispatch, statusState) => {
     handleCloseModal,
     loadQuotaData,
     loadUserQuotaData,
+    loadTokenQuotaData,
     loadUptimeData,
     getUserData,
     refresh,

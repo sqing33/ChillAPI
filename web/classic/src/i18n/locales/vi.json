@@ -5081,7 +5081,9 @@
     "超出即截断并标记。上限受 MySQL TEXT 列限制，不应超过 60000。": "Nội dung vượt quá sẽ bị cắt bớt và đánh dấu. Bị giới hạn bởi cột TEXT của MySQL, không nên vượt quá 60000.",
     "0 表示不自动清理。每次请求最多占用三份正文。": "0 nghĩa là không tự động dọn dẹp. Mỗi yêu cầu có thể lưu tối đa ba payload.",
     "会话切分间隔（分钟）": "Khoảng cách phiên (phút)",
-    "超过该间隔无新请求即视为新会话。": "Khoảng cách dài hơn mức này sẽ bắt đầu phiên mới."
+    "超过该间隔无新请求即视为新会话。": "Khoảng cách dài hơn mức này sẽ bắt đầu phiên mới.",
+    "令牌消耗占比": "Tỷ lệ tiêu thụ token",
+    "未知令牌": "Token không xác định"
   },
   "启用TTS": "Bật TTS",
   "启用ASR": "Bật ASR",

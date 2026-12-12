@@ -132,6 +132,90 @@ func TestGetFlowQuotaDataUsesQuotaDataRoleSpecificDimensions(t *testing.T) {
 	require.Equal(t, 175, selfRows[0].Quota)
 }
 
+func TestGetTokenQuotaDataAggregatesByTokenAndScopesByUser(t *testing.T) {
+	truncateTables(t)
+	require.NoError(t, DB.Create(&User{Id: 1, Username: "alice", AffCode: "alice"}).Error)
+	require.NoError(t, DB.Create(&User{Id: 2, Username: "bob", AffCode: "bob"}).Error)
+	require.NoError(t, DB.Create(&Token{Id: 11, UserId: 1, Key: "sk-primary", Name: "primary"}).Error)
+	require.NoError(t, DB.Create(&Token{Id: 22, UserId: 2, Key: "sk-backup", Name: "backup"}).Error)
+	// 用量数据的生命周期比令牌长：令牌被删除后，历史行仍要能显示名称。
+	require.NoError(t, DB.Delete(&Token{Id: 11}).Error)
+
+	seedFlowQuotaData(t, QuotaData{
+		UserID:    1,
+		Username:  "alice",
+		TokenID:   11,
+		ModelName: "gpt-a",
+		CreatedAt: 1000,
+		Count:     2,
+		Quota:     100,
+		TokenUsed: 40,
+	})
+	seedFlowQuotaData(t, QuotaData{
+		UserID:    1,
+		Username:  "alice",
+		TokenID:   11,
+		ModelName: "gpt-b",
+		CreatedAt: 1100,
+		Count:     1,
+		Quota:     50,
+		TokenUsed: 20,
+	})
+	seedFlowQuotaData(t, QuotaData{
+		UserID:    2,
+		Username:  "bob",
+		TokenID:   22,
+		ModelName: "gpt-a",
+		CreatedAt: 1200,
+		Count:     3,
+		Quota:     70,
+		TokenUsed: 30,
+	})
+	// 历史行没有令牌信息，单独聚成一桶由前端渲染为「未知令牌」。
+	seedFlowQuotaData(t, QuotaData{
+		UserID:    1,
+		Username:  "alice",
+		ModelName: "legacy",
+		CreatedAt: 1300,
+		Count:     9,
+		Quota:     999,
+		TokenUsed: 90,
+	})
+	// 时间区间之外的数据不参与统计。
+	seedFlowQuotaData(t, QuotaData{
+		UserID:    1,
+		Username:  "alice",
+		TokenID:   11,
+		ModelName: "gpt-a",
+		CreatedAt: 5000,
+		Count:     7,
+		Quota:     700,
+		TokenUsed: 700,
+	})
+
+	allRows, err := GetTokenQuotaData(900, 2000, "", 0)
+	require.NoError(t, err)
+	require.Equal(t, []*TokenQuotaData{
+		{TokenID: 0, Count: 9, Quota: 999, TokenUsed: 90},
+		{TokenID: 11, TokenName: "primary", OwnerName: "alice", Count: 3, Quota: 150, TokenUsed: 60},
+		{TokenID: 22, TokenName: "backup", OwnerName: "bob", Count: 3, Quota: 70, TokenUsed: 30},
+	}, allRows)
+
+	aliceRows, err := GetTokenQuotaData(900, 2000, "alice", 0)
+	require.NoError(t, err)
+	require.Equal(t, []*TokenQuotaData{
+		{TokenID: 0, Count: 9, Quota: 999, TokenUsed: 90},
+		{TokenID: 11, TokenName: "primary", OwnerName: "alice", Count: 3, Quota: 150, TokenUsed: 60},
+	}, aliceRows)
+
+	// 普通用户只能看到自己的令牌：传入 userID 时忽略 username。
+	selfRows, err := GetTokenQuotaData(900, 2000, "alice", 2)
+	require.NoError(t, err)
+	require.Equal(t, []*TokenQuotaData{
+		{TokenID: 22, TokenName: "backup", OwnerName: "bob", Count: 3, Quota: 70, TokenUsed: 30},
+	}, selfRows)
+}
+
 func TestLogQuotaDataSplitsRowsByUseGroupTokenChannelAndNode(t *testing.T) {
 	truncateTables(t)
 	CacheQuotaDataLock.Lock()
