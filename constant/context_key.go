@@ -24,12 +24,16 @@ const (
 	ContextKeyTokenAutoGroups        ContextKey = "token_auto_groups"
 
 	/* channel related keys */
-	ContextKeyChannelId                ContextKey = "channel_id"
-	ContextKeyChannelName              ContextKey = "channel_name"
-	ContextKeyChannelCreateTime        ContextKey = "channel_create_time"
-	ContextKeyChannelBaseUrl           ContextKey = "base_url"
-	ContextKeyChannelType              ContextKey = "channel_type"
-	ContextKeyChannelSetting           ContextKey = "channel_setting"
+	ContextKeyChannelId         ContextKey = "channel_id"
+	ContextKeyChannelName       ContextKey = "channel_name"
+	ContextKeyChannelCreateTime ContextKey = "channel_create_time"
+	ContextKeyChannelBaseUrl    ContextKey = "base_url"
+	ContextKeyChannelType       ContextKey = "channel_type"
+	ContextKeyChannelSetting    ContextKey = "channel_setting"
+	// ContextKeyUpstreamRequestOrigin records the scheme and host actually
+	// dialed for this request, so error masking can cover absolute Advanced
+	// Custom routes that differ from the channel base URL.
+	ContextKeyUpstreamRequestOrigin    ContextKey = "upstream_request_origin"
 	ContextKeyChannelOtherSetting      ContextKey = "channel_other_setting"
 	ContextKeyChannelParamOverride     ContextKey = "param_override"
 	ContextKeyChannelHeaderOverride    ContextKey = "header_override"

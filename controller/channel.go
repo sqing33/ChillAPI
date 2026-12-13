@@ -68,6 +68,7 @@ func parseStatusFilter(statusParam string) int {
 }
 
 func clearChannelInfo(channel *model.Channel) {
+	channel.OtherInfo = common.PublicErrorFieldsJSON(channel.OtherInfo)
 	if channel.ChannelInfo.IsMultiKey {
 		channel.ChannelInfo.MultiKeyDisabledReason = nil
 		channel.ChannelInfo.MultiKeyDisabledTime = nil
@@ -1787,7 +1788,7 @@ func ManageMultiKeys(c *gin.Context) {
 				Index:        i,
 				Status:       status,
 				DisabledTime: disabledTime,
-				Reason:       reason,
+				Reason:       common.PublicErrorText(reason),
 				KeyPreview:   keyPreview,
 				Priority:     channel.ChannelInfo.MultiKeyPriority[i],
 			})

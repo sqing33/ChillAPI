@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/pkg/errors"
+	"golang.org/x/net/http/httpproxy"
 
 	"github.com/gin-gonic/gin"
 )
@@ -196,7 +198,66 @@ func GetContextKeyType[T any](c *gin.Context, key constant.ContextKey) (T, bool)
 	return t, false
 }
 
+// presetUpstreamHosts are the hosts, with any port, of the default base URLs
+// new-api presets for channel types. They are public endpoints, so errors keep
+// them readable. The port keeps a configured localhost upstream apart from the
+// Ollama preset.
+var presetUpstreamHosts = sync.OnceValue(func() map[string]struct{} {
+	hosts := make(map[string]struct{}, len(constant.ChannelBaseURLs))
+	for _, baseURL := range constant.ChannelBaseURLs {
+		if parsed, err := url.Parse(baseURL); err == nil && parsed.Host != "" {
+			hosts[strings.ToLower(parsed.Host)] = struct{}{}
+		}
+	}
+	return hosts
+})
+
+// isPresetUpstreamHost reports whether address points at one of the preset
+// default base URL hosts.
+func isPresetUpstreamHost(address string) bool {
+	rawURL := strings.TrimSpace(address)
+	if !strings.Contains(rawURL, "://") {
+		rawURL = "//" + rawURL
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	_, preset := presetUpstreamHosts()[strings.ToLower(parsed.Host)]
+	return preset
+}
+
+// channelSettingsProxy lets common read the configured channel proxy without
+// importing the dto package, which itself imports common.
+type channelSettingsProxy interface {
+	GetProxy() string
+}
+
+// UpstreamAddresses returns the addresses masked in errors shown to users: the
+// upstream the admin configured for the selected channel, the origin actually
+// requested when known, and the proxies its requests may go through. Preset
+// default base URLs are public and stay readable.
+func UpstreamAddresses(c *gin.Context) []string {
+	environmentProxy := httpproxy.FromEnvironment()
+	candidates := []string{environmentProxy.HTTPProxy, environmentProxy.HTTPSProxy}
+	if value, ok := c.Get(string(constant.ContextKeyChannelSetting)); ok {
+		if setting, ok := value.(channelSettingsProxy); ok {
+			candidates = append(candidates, setting.GetProxy())
+		}
+	}
+	candidates = append(candidates, GetContextKeyString(c, constant.ContextKeyChannelBaseUrl))
+	candidates = append(candidates, GetContextKeyString(c, constant.ContextKeyUpstreamRequestOrigin))
+	addresses := make([]string, 0, len(candidates))
+	for _, address := range candidates {
+		if strings.TrimSpace(address) != "" && !isPresetUpstreamHost(address) {
+			addresses = append(addresses, address)
+		}
+	}
+	return addresses
+}
+
 func ApiError(c *gin.Context, err error) {
+	err = PublicError(err)
 	c.JSON(http.StatusOK, gin.H{
 		"success": false,
 		"message": err.Error(),
@@ -204,10 +265,7 @@ func ApiError(c *gin.Context, err error) {
 }
 
 func ApiErrorMsg(c *gin.Context, msg string) {
-	c.JSON(http.StatusOK, gin.H{
-		"success": false,
-		"message": msg,
-	})
+	ApiError(c, errors.New(msg))
 }
 
 func ApiSuccess(c *gin.Context, data any) {

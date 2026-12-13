@@ -9,6 +9,10 @@ type ChannelSettings struct {
 	SystemPromptOverride   bool   `json:"system_prompt_override,omitempty"`
 }
 
+// GetProxy exposes the configured proxy through a minimal interface so the
+// common package can collect masked upstream addresses without importing dto.
+func (s ChannelSettings) GetProxy() string { return s.Proxy }
+
 type VertexKeyType string
 
 const (
