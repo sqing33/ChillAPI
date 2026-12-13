@@ -204,7 +204,7 @@ func ListTaskPlugins(c *gin.Context) {
 			item.Remark = row.Remark
 			if message := runtimeErrors[key]; message != "" {
 				item.RuntimeStatus = "compile_failed"
-				item.RuntimeError = message
+				item.RuntimeError = common.PublicErrorText(message)
 			} else if runtimeMeta, ok := override[key]; ok {
 				item.Meta = runtimeMeta
 			} else if !row.Enabled {
@@ -230,7 +230,7 @@ func ListTaskPlugins(c *gin.Context) {
 				item.RuntimeStatus = "disabled"
 			} else if message := runtimeErrors[key]; message != "" {
 				item.RuntimeStatus = "compile_failed"
-				item.RuntimeError = message
+				item.RuntimeError = common.PublicErrorText(message)
 			}
 		}
 		if !hasFactory {
