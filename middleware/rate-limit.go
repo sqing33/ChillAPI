@@ -37,6 +37,16 @@ return {1, count, ttl}
 
 var inMemoryRateLimiter common.InMemoryRateLimiter
 
+// statusClientClosedRequest 是 nginx 约定的 "客户端提前断开" 状态码。它不会被
+// 客户端看到，只用于避免访问日志把这次中断记成服务端错误。
+const statusClientClosedRequest = 499
+
+// requestCanceledByClient 判断 Redis 限流失败是否由客户端主动断开引起。超时
+// 或其他 Redis 故障仍按服务端错误处理，限流对它们保持 fail-closed。
+func requestCanceledByClient(c *gin.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && errors.Is(c.Request.Context().Err(), context.Canceled)
+}
+
 var defNext = func(c *gin.Context) {
 	c.Next()
 }
@@ -114,6 +124,10 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 		duration,
 	)
 	if err != nil {
+		if requestCanceledByClient(c, err) {
+			c.AbortWithStatus(statusClientClosedRequest)
+			return
+		}
 		logger.LogError(c.Request.Context(), fmt.Sprintf("rate limit check failed (mark=%s): %v", mark, err))
 		c.Status(http.StatusInternalServerError)
 		c.Abort()
@@ -234,6 +248,10 @@ func userRateLimitFactory(maxRequestNum int, duration int64, mark string) func(c
 func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key string) {
 	allowed, _, ttlSeconds, err := redisFixedWindowTake(c.Request.Context(), key, maxRequestNum, duration)
 	if err != nil {
+		if requestCanceledByClient(c, err) {
+			c.AbortWithStatus(statusClientClosedRequest)
+			return
+		}
 		logger.LogError(c.Request.Context(), fmt.Sprintf("rate limit check failed (key=%s): %v", key, err))
 		c.Status(http.StatusInternalServerError)
 		c.Abort()
