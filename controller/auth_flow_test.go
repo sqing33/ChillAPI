@@ -911,3 +911,36 @@ func TestLoginResponseKeepsClassicIdentityFields(t *testing.T) {
 	assert.NotContains(t, envelope.Data, "refresh_token")
 	assert.NotContains(t, envelope.Data, "session_id")
 }
+
+func TestOAuthRegistrationPersistsInviter(t *testing.T) {
+	setupAuthFlowControllerTest(t)
+	oldRegister := common.RegisterEnabled
+	common.RegisterEnabled = true
+	t.Cleanup(func() { common.RegisterEnabled = oldRegister })
+
+	inviter := model.User{Username: "inviter", AffCode: "valid-aff", Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&inviter).Error)
+
+	provider := &authFlowTestOAuthProvider{}
+	for _, tc := range []struct {
+		name string
+		code string
+		want int
+	}{
+		{"valid", "valid-aff", inviter.Id},
+		{"missing", "", 0},
+		{"invalid", "unknown-aff", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			created, err := findOrCreateOAuthUser(ctx, provider, &oauth.OAuthUser{
+				ProviderUserID: "inviter-test-" + tc.name,
+				Username:       "oauth-" + tc.name,
+			}, tc.code)
+			require.NoError(t, err)
+			var stored model.User
+			require.NoError(t, model.DB.First(&stored, created.Id).Error)
+			assert.Equal(t, tc.want, stored.InviterId)
+		})
+	}
+}
