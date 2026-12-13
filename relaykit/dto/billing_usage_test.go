@@ -146,3 +146,12 @@ func TestBillingUsageJSONUsesProtocolNamedFields(t *testing.T) {
 	assert.Nil(t, clone.ClaudeUsage.BillingUsage)
 	assert.Nil(t, clone.GeminiUsageMetadata.BillingUsage)
 }
+
+func TestClaudeThinkingTokensBoundedByOutput(t *testing.T) {
+	assert.Zero(t, (*ClaudeUsage)(nil).GetThinkingTokens())
+	assert.Zero(t, (&ClaudeUsage{}).GetThinkingTokens())
+	assert.Zero(t, (&ClaudeUsage{OutputTokens: 10, OutputTokensDetails: &ClaudeOutputTokensDetails{ThinkingTokens: -1}}).GetThinkingTokens())
+	assert.Equal(t, 8, (&ClaudeUsage{OutputTokens: 10, OutputTokensDetails: &ClaudeOutputTokensDetails{ThinkingTokens: 8}}).GetThinkingTokens())
+	assert.Equal(t, 10, (&ClaudeUsage{OutputTokens: 10, OutputTokensDetails: &ClaudeOutputTokensDetails{ThinkingTokens: 12}}).GetThinkingTokens())
+	assert.Equal(t, 0, (&ClaudeUsage{OutputTokens: 0, OutputTokensDetails: &ClaudeOutputTokensDetails{ThinkingTokens: 5}}).GetThinkingTokens())
+}
