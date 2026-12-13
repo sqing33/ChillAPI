@@ -3,6 +3,8 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -275,7 +277,7 @@ func SendEmailVerification(c *gin.Context) {
 }
 
 func SendPasswordResetEmail(c *gin.Context) {
-	email := c.Query("email")
+	email := model.NormalizeEmail(c.Query("email"))
 	if err := common.Validate.Var(email, "required,email"); err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -283,18 +285,26 @@ func SendPasswordResetEmail(c *gin.Context) {
 		})
 		return
 	}
-	if model.IsEmailAlreadyTaken(email) {
-		code := common.GenerateVerificationCode(0)
-		common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose)
-		link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, email, code)
-		subject := fmt.Sprintf("%s密码重置", common.SystemName)
-		content := fmt.Sprintf("<p>您好，你正在进行%s密码重置。</p>"+
-			"<p>点击 <a href='%s'>此处</a> 进行密码重置。</p>"+
-			"<p>如果链接无法点击，请尝试点击下面的链接或将其复制到浏览器中打开：<br> %s </p>"+
-			"<p>重置链接 %d 分钟内有效，如果不是本人操作，请忽略。</p>", common.SystemName, link, link, common.VerificationValidMinutes)
-		err := common.SendEmail(subject, email, content)
-		if err != nil {
-			logger.LogError(c.Request.Context(), fmt.Sprintf("failed to send password reset email to %s: %s", email, err.Error()))
+	// 只有归一化后精确等于库内地址时才发信：既避免相似地址命中，也保证验证码
+	// 与投递地址一致
+	if user, err := model.GetUniqueUserByEmail(email); err == nil {
+		storedEmail := model.NormalizeEmail(user.Email)
+		if storedEmail != "" && storedEmail == email {
+			code := common.GenerateVerificationCode(0)
+			common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+			link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, url.QueryEscape(storedEmail), url.QueryEscape(code))
+			subject := fmt.Sprintf("%s密码重置", common.SystemName)
+			content := fmt.Sprintf("<p>您好，你正在进行%s密码重置。</p>"+
+				"<p>点击 <a href='%s'>此处</a> 进行密码重置。</p>"+
+				"<p>如果链接无法点击，请尝试点击下面的链接或将其复制到浏览器中打开：<br> %s </p>"+
+				"<p>重置链接 %d 分钟内有效，如果不是本人操作，请忽略。</p>", common.SystemName, link, link, common.VerificationValidMinutes)
+			// 保留库内邮箱的原始写法投递（历史数据可能有大小写混合的本地部分）
+			err := common.SendEmail(subject, strings.TrimSpace(user.Email), content)
+			if err != nil {
+				// 投递失败就作废刚生成的码；若已被更新的请求覆盖，这里也不会误删新码
+				common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+				logger.LogError(c.Request.Context(), fmt.Sprintf("failed to send password reset email to %s: %s", storedEmail, err.Error()))
+			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -318,6 +328,7 @@ func ResetPassword(c *gin.Context) {
 		})
 		return
 	}
+	req.Email = model.NormalizeEmail(req.Email)
 	if req.Email == "" || req.Token == "" {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -325,7 +336,8 @@ func ResetPassword(c *gin.Context) {
 		})
 		return
 	}
-	if !common.VerifyCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
+	// 单次消费：校验通过的同一时刻就把码删掉，重放会失败
+	if !common.ConsumeCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "重置链接非法或已过期",
@@ -338,7 +350,6 @@ func ResetPassword(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.DeleteKey(req.Email, common.PasswordResetPurpose)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
