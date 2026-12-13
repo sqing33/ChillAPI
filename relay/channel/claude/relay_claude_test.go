@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -399,4 +401,46 @@ func TestOpenAIChatRequestToClaudeMessages_ClaudeOpus48ThinkingUsesAdaptiveHighE
 	require.Nil(t, claudeRequest.Temperature)
 	require.Nil(t, claudeRequest.TopP)
 	require.Nil(t, claudeRequest.TopK)
+}
+
+func TestHandleStartedStreamErrorKeepsSingleStream(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("before any event can retry", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAI, StreamStatus: relaycommon.NewStreamStatus()}
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+		streamErr := types.NewError(errors.New("overloaded"), types.ErrorCodeBadResponseStatusCode)
+
+		usage, err := HandleStartedStreamError(c, info, claudeInfo, false, streamErr)
+		assert.Nil(t, usage)
+		assert.Same(t, streamErr, err)
+	})
+
+	t.Run("started without output skips retry", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAI, StreamStatus: relaycommon.NewStreamStatus()}
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+		streamErr := types.NewError(errors.New("overloaded"), types.ErrorCodeBadResponseStatusCode)
+
+		usage, err := HandleStartedStreamError(c, info, claudeInfo, true, streamErr)
+		assert.Nil(t, usage)
+		assert.Same(t, streamErr, err)
+		assert.True(t, types.IsSkipRetryError(err))
+	})
+
+	t.Run("delivered output is billed without retry", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAI, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-test"}, StreamStatus: relaycommon.NewStreamStatus()}
+		claudeInfo := &ClaudeResponseInfo{Usage: &dto.Usage{}}
+		claudeInfo.ResponseText.WriteString("partial answer")
+		streamErr := types.NewError(errors.New("overloaded_error"), types.ErrorCodeBadResponseStatusCode)
+
+		usage, err := HandleStartedStreamError(c, info, claudeInfo, true, streamErr)
+		assert.Nil(t, err)
+		require.NotNil(t, usage)
+		assert.Contains(t, recorder.Body.String(), "overloaded_error")
+		assert.True(t, info.StreamStatus.ResponseFailed())
+	})
 }

@@ -23,6 +23,12 @@ const (
 
 const maxStreamErrorEntries = 20
 
+type ResponseOutcome string
+
+const (
+	ResponseOutcomeFailed ResponseOutcome = "failed"
+)
+
 type StreamErrorEntry struct {
 	Message   string
 	Timestamp time.Time
@@ -36,6 +42,11 @@ type StreamStatus struct {
 	mu         sync.Mutex
 	Errors     []StreamErrorEntry
 	ErrorCount int
+
+	response    ResponseOutcome
+	errorCode   string
+	errorType   string
+	errorStatus int
 }
 
 func NewStreamStatus() *StreamStatus {
@@ -50,6 +61,39 @@ func (s *StreamStatus) SetEndReason(reason StreamEndReason, err error) {
 		s.EndReason = reason
 		s.EndError = err
 	})
+}
+
+// MarkFailed records the final failed response outcome of a stream that has
+// already started writing to the client.
+func (s *StreamStatus) MarkFailed(code, errorType string, status int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.response = ResponseOutcomeFailed
+	if code != "" {
+		s.errorCode = code
+	}
+	if errorType != "" {
+		s.errorType = errorType
+	}
+	if status != 0 {
+		s.errorStatus = status
+	}
+}
+
+func (s *StreamStatus) ResponseOutcome() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return string(s.response)
+}
+
+func (s *StreamStatus) ResponseFailed() bool {
+	return s.ResponseOutcome() == string(ResponseOutcomeFailed)
 }
 
 func (s *StreamStatus) RecordError(msg string) {

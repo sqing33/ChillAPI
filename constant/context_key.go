@@ -33,7 +33,9 @@ const (
 	// ContextKeyUpstreamRequestOrigin records the scheme and host actually
 	// dialed for this request, so error masking can cover absolute Advanced
 	// Custom routes that differ from the channel base URL.
-	ContextKeyUpstreamRequestOrigin    ContextKey = "upstream_request_origin"
+	ContextKeyUpstreamRequestOrigin ContextKey = "upstream_request_origin"
+	// ContextKeyResponseStreamStatus carries the per-attempt stream outcome.
+	ContextKeyResponseStreamStatus     ContextKey = "response_stream_status"
 	ContextKeyChannelOtherSetting      ContextKey = "channel_other_setting"
 	ContextKeyChannelParamOverride     ContextKey = "param_override"
 	ContextKeyChannelHeaderOverride    ContextKey = "header_override"
