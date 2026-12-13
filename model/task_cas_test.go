@@ -346,3 +346,31 @@ func TestUpdateWithStatus_PersistsPluginStateAndPollFailures(t *testing.T) {
 	assert.JSONEq(t, `{"req_key":"new"}`, string(reloaded.PrivateData.PluginState))
 	assert.Equal(t, 4, reloaded.PrivateData.PollFailures)
 }
+
+func TestUnfinishedTaskQueriesKeepNonterminalAtFullProgress(t *testing.T) {
+	truncateTables(t)
+	const cutoff int64 = 1_800_000_000
+
+	for _, status := range []TaskStatus{TaskStatusNotStart, TaskStatusSubmitted, TaskStatusQueued, TaskStatusInProgress, TaskStatusSuccess, TaskStatusFailure} {
+		for _, progress := range []string{"99%", "100%"} {
+			t.Run(string(status)+"/"+progress, func(t *testing.T) {
+				task := &Task{TaskID: "query_candidate", Status: status, Progress: progress, SubmitTime: cutoff - 1}
+				insertTask(t, task)
+				t.Cleanup(func() { assert.NoError(t, DB.Delete(task).Error) })
+
+				unfinished := status != TaskStatusSuccess && status != TaskStatusFailure
+				assert.Equal(t, unfinished, HasUnfinishedSyncTasks())
+				if unfinished {
+					require.Len(t, GetAllUnFinishSyncTasks(1), 1)
+					require.Len(t, GetTimedOutUnfinishedTasks(cutoff, 1), 1)
+				} else {
+					assert.Empty(t, GetAllUnFinishSyncTasks(1))
+					assert.Empty(t, GetTimedOutUnfinishedTasks(cutoff, 1))
+				}
+
+				require.NoError(t, DB.Model(task).Update("submit_time", cutoff).Error)
+				assert.Empty(t, GetTimedOutUnfinishedTasks(cutoff, 1), "the timeout cutoff is exclusive")
+			})
+		}
+	}
+}
