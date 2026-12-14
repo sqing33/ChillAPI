@@ -41,6 +41,9 @@ import {
   IconGithubLogo,
 } from '@douyinfe/semi-icons';
 import { SiDiscord, SiTelegram, SiWechat, SiLinux } from 'react-icons/si';
+import { useSecurityProof } from '../../../../hooks/common/useSecurityProof';
+import { secureProofHeaders } from '../../../../services/securityProof';
+import SecurityProofModal from '../../../common/modals/SecurityProofModal';
 
 const { Text } = Typography;
 
@@ -58,6 +61,31 @@ const UserBindingManagementModal = ({
   const [customOAuthBindings, setCustomOAuthBindings] = React.useState([]);
   const [builtInBindings, setBuiltInBindings] = React.useState({});
   const [bindingActionLoading, setBindingActionLoading] = React.useState({});
+
+  // 管理员解绑用户第三方账号需要 step-up 证明
+  const {
+    proofState,
+    requireProof,
+    submitProof,
+    cancelProof,
+    selectProofMethod,
+    setProofCode,
+    setProofPassword,
+    setProofProvider,
+  } = useSecurityProof();
+
+  const requireUnbindProof = async (context, onSuccess) => {
+    try {
+      await requireProof({
+        scope: 'admin.user.binding.clear',
+        context: { user_id: Number(userId), ...context },
+        title: t('管理员安全验证'),
+        onSuccess,
+      });
+    } catch (error) {
+      showError(error?.message || t('操作失败'));
+    }
+  };
 
   const loadBindingData = React.useCallback(async () => {
     if (!userId) return;
@@ -125,29 +153,35 @@ const UserBindingManagementModal = ({
       okText: t('确认'),
       cancelText: t('取消'),
       onOk: async () => {
-        const loadingKey = `builtin-${bindingItem.key}`;
-        setBindingLoadingState(loadingKey, true);
-        try {
-          const res = await API.delete(
-            `/api/user/${userId}/bindings/${bindingItem.key}`,
-          );
-          if (!res.data?.success) {
-            showError(res.data?.message || t('操作失败'));
-            return;
-          }
-          setBuiltInBindings((prev) => ({
-            ...prev,
-            [bindingItem.field]: '',
-          }));
-          formApiRef.current?.setValue(bindingItem.field, '');
-          showSuccess(t('解绑成功'));
-        } catch (error) {
-          showError(
-            error.response?.data?.message || error.message || t('操作失败'),
-          );
-        } finally {
-          setBindingLoadingState(loadingKey, false);
-        }
+        await requireUnbindProof(
+          { binding_type: bindingItem.key },
+          async (proof) => {
+            const loadingKey = `builtin-${bindingItem.key}`;
+            setBindingLoadingState(loadingKey, true);
+            try {
+              const res = await API.delete(
+                `/api/user/${userId}/bindings/${bindingItem.key}`,
+                { headers: secureProofHeaders(proof) },
+              );
+              if (!res.data?.success) {
+                showError(res.data?.message || t('操作失败'));
+                return;
+              }
+              setBuiltInBindings((prev) => ({
+                ...prev,
+                [bindingItem.field]: '',
+              }));
+              formApiRef.current?.setValue(bindingItem.field, '');
+              showSuccess(t('解绑成功'));
+            } catch (error) {
+              showError(
+                error.response?.data?.message || error.message || t('操作失败'),
+              );
+            } finally {
+              setBindingLoadingState(loadingKey, false);
+            }
+          },
+        );
       },
     });
   };
@@ -161,29 +195,35 @@ const UserBindingManagementModal = ({
       okText: t('确认'),
       cancelText: t('取消'),
       onOk: async () => {
-        const loadingKey = `custom-${provider.id}`;
-        setBindingLoadingState(loadingKey, true);
-        try {
-          const res = await API.delete(
-            `/api/user/${userId}/oauth/bindings/${provider.id}`,
-          );
-          if (!res.data?.success) {
-            showError(res.data?.message || t('操作失败'));
-            return;
-          }
-          setCustomOAuthBindings((prev) =>
-            prev.filter(
-              (item) => Number(item.provider_id) !== Number(provider.id),
-            ),
-          );
-          showSuccess(t('解绑成功'));
-        } catch (error) {
-          showError(
-            error.response?.data?.message || error.message || t('操作失败'),
-          );
-        } finally {
-          setBindingLoadingState(loadingKey, false);
-        }
+        await requireUnbindProof(
+          { provider_id: Number(provider.id) },
+          async (proof) => {
+            const loadingKey = `custom-${provider.id}`;
+            setBindingLoadingState(loadingKey, true);
+            try {
+              const res = await API.delete(
+                `/api/user/${userId}/oauth/bindings/${provider.id}`,
+                { headers: secureProofHeaders(proof) },
+              );
+              if (!res.data?.success) {
+                showError(res.data?.message || t('操作失败'));
+                return;
+              }
+              setCustomOAuthBindings((prev) =>
+                prev.filter(
+                  (item) => Number(item.provider_id) !== Number(provider.id),
+                ),
+              );
+              showSuccess(t('解绑成功'));
+            } catch (error) {
+              showError(
+                error.response?.data?.message || error.message || t('操作失败'),
+              );
+            } finally {
+              setBindingLoadingState(loadingKey, false);
+            }
+          },
+        );
       },
     });
   };
@@ -426,6 +466,17 @@ const UserBindingManagementModal = ({
           )}
         </div>
       </Spin>
+
+      <SecurityProofModal
+        proofState={proofState}
+        submitProof={submitProof}
+        cancelProof={cancelProof}
+        selectProofMethod={selectProofMethod}
+        setProofCode={setProofCode}
+        setProofPassword={setProofPassword}
+        setProofProvider={setProofProvider}
+        t={t}
+      />
     </Modal>
   );
 };

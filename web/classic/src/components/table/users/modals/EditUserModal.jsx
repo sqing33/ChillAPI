@@ -58,6 +58,9 @@ import {
   IconEdit,
 } from '@douyinfe/semi-icons';
 import UserBindingManagementModal from './UserBindingManagementModal';
+import SecurityProofModal from '../../../common/modals/SecurityProofModal';
+import { useSecurityProof } from '../../../../hooks/common/useSecurityProof';
+import { secureProofHeaders } from '../../../../services/securityProof';
 
 const { Text, Title } = Typography;
 
@@ -78,6 +81,18 @@ const EditUserModal = (props) => {
   const [showAdjustQuotaRaw, setShowAdjustQuotaRaw] = useState(false);
   const [showQuotaInput, setShowQuotaInput] = useState(false);
   const [inputs, setInputs] = useState(null);
+
+  // 为其他用户重置密码属于管理员安全操作，需要 step-up 证明
+  const {
+    proofState,
+    requireProof,
+    submitProof,
+    cancelProof,
+    selectProofMethod,
+    setProofCode,
+    setProofPassword,
+    setProofProvider,
+  } = useSecurityProof();
 
   const isEdit = Boolean(userId);
 
@@ -161,7 +176,6 @@ const EditUserModal = (props) => {
 
   /* ----------------------- submit ----------------------- */
   const submit = async (values) => {
-    setLoading(true);
     let payload = { ...values };
     delete payload.quota;
     delete payload.quota_amount;
@@ -169,23 +183,53 @@ const EditUserModal = (props) => {
       payload.id = parseInt(userId);
     }
     const url = userId ? `/api/user/` : `/api/user/self`;
-    const res = await API.put(url, payload);
-    const { success, message } = res.data;
-    if (success) {
-      showSuccess(t('用户信息更新成功！'));
-      props.refresh();
-      props.handleClose();
-    } else {
-      showError(message);
+
+    const performSubmit = async (headers = {}) => {
+      setLoading(true);
+      try {
+        const res = await API.put(url, payload, { headers });
+        const { success, message } = res.data;
+        if (success) {
+          showSuccess(t('用户信息更新成功！'));
+          props.refresh();
+          props.handleClose();
+        } else {
+          showError(message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    // 重置用户密码会改变登录凭据，后端要求 admin.user.update 证明
+    if (userId && payload.password) {
+      try {
+        await requireProof({
+          scope: 'admin.user.update',
+          context: { user_id: parseInt(userId) },
+          title: t('管理员安全验证'),
+          onSuccess: async (proof) => {
+            await performSubmit(secureProofHeaders(proof));
+          },
+        });
+      } catch (error) {
+        showError(error?.message || t('操作失败'));
+      }
+      return;
     }
-    setLoading(false);
+
+    await performSubmit();
   };
 
   /* --------------------- atomic quota adjust -------------------- */
   const adjustQuota = async () => {
     const quotaVal = parseInt(adjustQuotaLocal) || 0;
     if (quotaVal <= 0 && adjustMode !== 'override') return;
-    if (adjustMode === 'override' && (adjustQuotaLocal === '' || adjustQuotaLocal == null)) return;
+    if (
+      adjustMode === 'override' &&
+      (adjustQuotaLocal === '' || adjustQuotaLocal == null)
+    )
+      return;
     setAdjustLoading(true);
     try {
       const res = await API.post('/api/user/manage', {
@@ -416,7 +460,10 @@ const EditUserModal = (props) => {
                             ? `▾ ${t('收起原生额度输入')}`
                             : `▸ ${t('使用原生额度输入')}`}
                         </div>
-                        <div style={{ display: showQuotaInput ? 'block' : 'none' }} className='mt-2'>
+                        <div
+                          style={{ display: showQuotaInput ? 'block' : 'none' }}
+                          className='mt-2'
+                        >
                           <Form.InputNumber
                             field='quota'
                             label={t('额度')}
@@ -554,7 +601,10 @@ const EditUserModal = (props) => {
             ? `▾ ${t('收起原生额度输入')}`
             : `▸ ${t('使用原生额度输入')}`}
         </div>
-        <div style={{ display: showAdjustQuotaRaw ? 'block' : 'none' }} className='mt-2'>
+        <div
+          style={{ display: showAdjustQuotaRaw ? 'block' : 'none' }}
+          className='mt-2'
+        >
           <div className='mb-1'>
             <Text size='small'>{t('额度')}</Text>
           </div>
@@ -579,6 +629,17 @@ const EditUserModal = (props) => {
           />
         </div>
       </Modal>
+
+      <SecurityProofModal
+        proofState={proofState}
+        submitProof={submitProof}
+        cancelProof={cancelProof}
+        selectProofMethod={selectProofMethod}
+        setProofCode={setProofCode}
+        setProofPassword={setProofPassword}
+        setProofProvider={setProofProvider}
+        t={t}
+      />
     </>
   );
 };

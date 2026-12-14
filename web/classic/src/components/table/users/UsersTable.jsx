@@ -32,6 +32,7 @@ import DeleteUserModal from './modals/DeleteUserModal';
 import ResetPasskeyModal from './modals/ResetPasskeyModal';
 import ResetTwoFAModal from './modals/ResetTwoFAModal';
 import UserSubscriptionsModal from './modals/UserSubscriptionsModal';
+import SecurityProofModal from '../../common/modals/SecurityProofModal';
 
 const UsersTable = (usersData) => {
   const {
@@ -51,6 +52,13 @@ const UsersTable = (usersData) => {
     resetUserPasskey,
     resetUserTwoFA,
     visibleColumns,
+    proofState,
+    submitProof,
+    cancelProof,
+    selectProofMethod,
+    setProofCode,
+    setProofPassword,
+    setProofProvider,
     t,
   } = usersData;
 
@@ -262,6 +270,17 @@ const UsersTable = (usersData) => {
         user={modalUser}
         t={t}
         onSuccess={() => refresh?.()}
+      />
+
+      <SecurityProofModal
+        proofState={proofState}
+        submitProof={submitProof}
+        cancelProof={cancelProof}
+        selectProofMethod={selectProofMethod}
+        setProofCode={setProofCode}
+        setProofPassword={setProofPassword}
+        setProofProvider={setProofProvider}
+        t={t}
       />
     </>
   );

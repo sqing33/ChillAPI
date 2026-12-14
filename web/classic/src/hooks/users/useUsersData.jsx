@@ -22,6 +22,8 @@ import { useTranslation } from 'react-i18next';
 import { API, showError, showSuccess } from '../../helpers';
 import { ITEMS_PER_PAGE } from '../../constants';
 import { useTableCompactMode } from '../common/useTableCompactMode';
+import { useSecurityProof } from '../common/useSecurityProof';
+import { secureProofHeaders } from '../../services/securityProof';
 
 // 用户页使用独立的分页存储键，避免与 /channel、/log 共用的 page-size 互相串扰
 const USER_PAGE_SIZE_KEY = 'user-page-size';
@@ -62,6 +64,26 @@ const getDefaultUserColumnVisibility = () => ({
 export const useUsersData = () => {
   const { t } = useTranslation();
   const [compactMode, setCompactMode] = useTableCompactMode('users');
+
+  // 管理员用户管理操作（封禁/升降级/删除/重置 Passkey/2FA）需要 step-up 证明
+  const {
+    proofState,
+    requireProof,
+    submitProof,
+    cancelProof,
+    selectProofMethod,
+    setProofCode,
+    setProofPassword,
+    setProofProvider,
+  } = useSecurityProof();
+
+  const requireAdminProof = async ({ scope, context, title, onSuccess }) => {
+    try {
+      await requireProof({ scope, context, title, onSuccess });
+    } catch (error) {
+      showError(error?.message || t('操作失败'));
+    }
+  };
 
   // State management
   const [users, setUsers] = useState([]);
@@ -203,71 +225,101 @@ export const useUsersData = () => {
   };
 
   // Manage user operations (promote, demote, enable, disable, delete)
-  const manageUser = async (userId, action, record) => {
-    // Trigger loading state to force table re-render
-    setLoading(true);
+  const manageUser = async (userId, action) => {
+    const isDelete = action === 'delete';
+    const performManage = async (proof) => {
+      // Trigger loading state to force table re-render
+      setLoading(true);
+      try {
+        const res = await API.post(
+          '/api/user/manage',
+          { id: userId, action },
+          { headers: secureProofHeaders(proof) },
+        );
 
-    const res = await API.post('/api/user/manage', {
-      id: userId,
-      action,
-    });
+        const { success, message } = res.data;
+        if (success) {
+          showSuccess(t('操作成功完成！'));
+          const user = res.data.data;
 
-    const { success, message } = res.data;
-    if (success) {
-      showSuccess(t('操作成功完成！'));
-      const user = res.data.data;
+          // Create a new array and new object to ensure React detects changes
+          const newUsers = users.map((u) => {
+            if (u.id === userId) {
+              if (isDelete) {
+                return { ...u, DeletedAt: new Date() };
+              }
+              return { ...u, status: user.status, role: user.role };
+            }
+            return u;
+          });
 
-      // Create a new array and new object to ensure React detects changes
-      const newUsers = users.map((u) => {
-        if (u.id === userId) {
-          if (action === 'delete') {
-            return { ...u, DeletedAt: new Date() };
-          }
-          return { ...u, status: user.status, role: user.role };
+          setUsers(newUsers);
+        } else {
+          showError(message);
         }
-        return u;
-      });
+      } finally {
+        setLoading(false);
+      }
+    };
 
-      setUsers(newUsers);
-    } else {
-      showError(message);
-    }
-
-    setLoading(false);
+    await requireAdminProof({
+      scope: isDelete ? 'admin.user.delete' : 'admin.user.manage',
+      context: isDelete ? { user_id: userId } : { user_id: userId, action },
+      title: t('管理员安全验证'),
+      onSuccess: performManage,
+    });
   };
 
   const resetUserPasskey = async (user) => {
     if (!user) {
       return;
     }
-    try {
-      const res = await API.delete(`/api/user/${user.id}/reset_passkey`);
-      const { success, message } = res.data;
-      if (success) {
-        showSuccess(t('Passkey 已重置'));
-      } else {
-        showError(message || t('操作失败，请重试'));
-      }
-    } catch (error) {
-      showError(t('操作失败，请重试'));
-    }
+    await requireAdminProof({
+      scope: 'admin.user.passkey.reset',
+      context: { user_id: user.id },
+      title: t('管理员安全验证'),
+      onSuccess: async (proof) => {
+        try {
+          const res = await API.delete(`/api/user/${user.id}/reset_passkey`, {
+            headers: secureProofHeaders(proof),
+          });
+          const { success, message } = res.data;
+          if (success) {
+            showSuccess(t('Passkey 已重置'));
+          } else {
+            showError(message || t('操作失败，请重试'));
+          }
+        } catch (error) {
+          showError(t('操作失败，请重试'));
+        }
+      },
+    });
   };
 
   const resetUserTwoFA = async (user) => {
     if (!user) {
       return;
     }
-    try {
-      const res = await API.delete(`/api/user/${user.id}/2fa`);
-      const { success, message } = res.data;
-      if (success) {
-        showSuccess(t('二步验证已重置'));
-      } else {
-        showError(message || t('操作失败，请重试'));
-      }
-    } catch (error) {
-      showError(t('操作失败，请重试'));
-    }
+    await requireAdminProof({
+      scope: 'admin.user.2fa.disable',
+      context: { user_id: user.id },
+      title: t('管理员安全验证'),
+      onSuccess: async (proof) => {
+        try {
+          const res = await API.delete(`/api/user/${user.id}/2fa`, {
+            headers: secureProofHeaders(proof),
+          });
+          const { success, message } = res.data;
+          if (success) {
+            showSuccess(t('二步验证已重置'));
+          } else {
+            showError(message || t('操作失败，请重试'));
+          }
+        } catch (error) {
+          showError(t('操作失败，请重试'));
+        }
+      },
+    });
   };
 
   // Handle page change
@@ -408,6 +460,15 @@ export const useUsersData = () => {
     closeAddUser,
     closeEditUser,
     getFormValues,
+
+    // 管理员 step-up 证明弹窗状态
+    proofState,
+    submitProof,
+    cancelProof,
+    selectProofMethod,
+    setProofCode,
+    setProofPassword,
+    setProofProvider,
 
     // Translation
     t,
