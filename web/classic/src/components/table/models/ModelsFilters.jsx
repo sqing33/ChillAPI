@@ -78,6 +78,39 @@ const ModelsFilters = ({
           />
         </div>
 
+        <div className='relative w-full md:w-40'>
+          <Form.Select
+            field='squareState'
+            placeholder={t('模型广场可见性')}
+            showClear
+            pure
+            size='small'
+          >
+            <Form.Select.Option value='visible'>
+              {t('已展示')}
+            </Form.Select.Option>
+            <Form.Select.Option value='partial'>
+              {t('部分展示')}
+            </Form.Select.Option>
+            <Form.Select.Option value='unavailable'>
+              {t('不可用')}
+            </Form.Select.Option>
+            <Form.Select.Option value='hidden'>
+              {t('列表隐藏')}
+            </Form.Select.Option>
+          </Form.Select>
+        </div>
+
+        <div className='w-full md:w-auto'>
+          <Form.Checkbox
+            field='includeChannelModels'
+            noLabel
+            size='small'
+          >
+            {t('包含渠道模型')}
+          </Form.Checkbox>
+        </div>
+
         <div className='flex gap-2 w-full md:w-auto'>
           <Button
             type='tertiary'

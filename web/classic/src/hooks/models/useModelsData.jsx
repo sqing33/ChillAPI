@@ -39,6 +39,7 @@ const MODEL_COLUMN_KEYS = {
   NAME_RULE: 'name_rule',
   SYNC_OFFICIAL: 'sync_official',
   DESCRIPTION: 'description',
+  SQUARE_STATE: 'square_state',
   VENDOR: 'vendor_id',
   TAGS: 'tags',
   ENDPOINTS: 'endpoints',
@@ -105,6 +106,7 @@ export const useModelsData = () => {
     [MODEL_COLUMN_KEYS.NAME_RULE]: false,
     [MODEL_COLUMN_KEYS.SYNC_OFFICIAL]: false,
     [MODEL_COLUMN_KEYS.DESCRIPTION]: false,
+    [MODEL_COLUMN_KEYS.SQUARE_STATE]: true,
     [MODEL_COLUMN_KEYS.VENDOR]: true,
     [MODEL_COLUMN_KEYS.TAGS]: true,
     [MODEL_COLUMN_KEYS.ENDPOINTS]: true,
@@ -151,6 +153,8 @@ export const useModelsData = () => {
   const formInitValues = {
     searchKeyword: '',
     searchVendor: '',
+    squareState: '',
+    includeChannelModels: false,
   };
 
   // ---------- helpers ----------
@@ -243,6 +247,20 @@ export const useModelsData = () => {
     }
   };
 
+  // Build model square visibility filters shared by list/search requests
+  const buildSquareFilterParams = () => {
+    const { squareState = '', includeChannelModels = false } =
+      getFormValues() || {};
+    let params = '';
+    if (squareState) {
+      params += `&square_state=${encodeURIComponent(squareState)}`;
+    }
+    if (includeChannelModels) {
+      params += '&include_channel_models=true';
+    }
+    return params;
+  };
+
   // Load models data
   const loadModels = async (
     page = 1,
@@ -252,10 +270,11 @@ export const useModelsData = () => {
     setLoading(true);
     try {
       const sortParam = buildModelSortParam(nameSort, vendorSort);
-      let url = `/api/models/?p=${page}&page_size=${size}${sortParam}`;
+      const squareParams = buildSquareFilterParams();
+      let url = `/api/models/?p=${page}&page_size=${size}${sortParam}${squareParams}`;
       if (vendorKey && vendorKey !== 'all') {
         // Filter by vendor ID
-        url = `/api/models/search?vendor=${vendorKey}&p=${page}&page_size=${size}${sortParam}`;
+        url = `/api/models/search?vendor=${vendorKey}&p=${page}&page_size=${size}${sortParam}${squareParams}`;
       }
 
       const res = await API.get(url);
@@ -379,8 +398,13 @@ export const useModelsData = () => {
   const searchModels = async () => {
     const { searchKeyword = '', searchVendor = '' } = getFormValues();
 
-    if (searchKeyword === '' && searchVendor === '') {
-      // If keyword is blank, load models instead
+    if (
+      searchKeyword === '' &&
+      searchVendor === '' &&
+      !formApi?.getValue?.('squareState') &&
+      !formApi?.getValue?.('includeChannelModels')
+    ) {
+      // If keyword is blank and no visibility filters, load models instead
       await loadModels(1, pageSize);
       return;
     }
@@ -388,7 +412,7 @@ export const useModelsData = () => {
     setSearching(true);
     try {
       const res = await API.get(
-        `/api/models/search?keyword=${searchKeyword}&vendor=${searchVendor}&p=1&page_size=${pageSize}${buildModelSortParam(nameSort, vendorSort)}`,
+        `/api/models/search?keyword=${searchKeyword}&vendor=${searchVendor}&p=1&page_size=${pageSize}${buildModelSortParam(nameSort, vendorSort)}${buildSquareFilterParams()}`,
       );
       const { success, message, data } = res.data;
       if (success) {

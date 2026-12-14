@@ -224,6 +224,50 @@ const renderASRCapability = (modelName, imageModelSettingsMap, t) => {
   return renderCapabilityIcon(enabled, enabled ? t('语音识别') : t('未启用ASR'));
 };
 
+// Render model square visibility state
+const renderSquareState = (state, record, t) => {
+  if (!state) return '-';
+  const config = {
+    visible: {
+      color: 'green',
+      label: t('已展示'),
+      description: t('仅对拥有该模型分组访问权限的用户可见'),
+    },
+    hidden: {
+      color: 'grey',
+      label: t('列表隐藏'),
+      description: t('被元数据策略从模型广场隐藏'),
+    },
+    partial: {
+      color: 'orange',
+      label: t('部分展示'),
+      description: t('部分匹配模型被隐藏或没有可用渠道'),
+    },
+    unavailable: {
+      color: 'orange',
+      label: t('不可用'),
+      description: t('当前没有可用渠道，不会出现在模型广场'),
+    },
+  }[state];
+  if (!config) return '-';
+  let description = config.description;
+  if (state === 'unavailable') {
+    if (record?.configured_channel_count === 0) {
+      description = t('尚未配置渠道，不会出现在模型广场');
+      if (record?.name_rule !== 0) {
+        description = t('没有已配置的渠道模型匹配此元数据规则');
+      }
+    }
+  }
+  return (
+    <Tooltip content={description} showArrow>
+      <Tag color={config.color} size='small' shape='circle'>
+        {config.label}
+      </Tag>
+    </Tooltip>
+  );
+};
+
 // Render operations column
 const renderOperations = (
   text,
@@ -419,6 +463,12 @@ export const getModelsColumns = ({
       title: t('描述'),
       dataIndex: 'description',
       render: (text) => renderDescription(text, 200),
+    },
+    {
+      key: MODEL_COLUMN_KEYS.SQUARE_STATE,
+      title: t('模型广场可见性'),
+      dataIndex: 'square_state',
+      render: (state, record) => renderSquareState(state, record, t),
     },
     {
       key: MODEL_COLUMN_KEYS.VENDOR,
