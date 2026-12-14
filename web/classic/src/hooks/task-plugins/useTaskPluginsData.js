@@ -194,7 +194,14 @@ export const useTaskPluginsData = () => {
 
   // 上传（新建或新版本）
   const uploadPlugin = useCallback(
-    async ({ source, remark = '', enabledFlag, sourceSha256, force = false }) => {
+    async ({
+      source,
+      remark = '',
+      enabledFlag,
+      sourceSha256,
+      force = false,
+      silent = false,
+    }) => {
       const body = { source, remark };
       if (typeof enabledFlag === 'boolean') body.enabled = enabledFlag;
       if (sourceSha256) body.sourceSha256 = sourceSha256;
@@ -202,12 +209,17 @@ export const useTaskPluginsData = () => {
       const res = await API.post('/api/plugin/task', body);
       const { success, message, data } = res.data;
       if (success) {
-        showSuccess(t('插件上传成功'));
+        if (!silent) showSuccess(t('插件上传成功'));
         loadPlugins(true);
         if (data?.meta?.key && detailPluginKey === data.meta.key) {
           openDetail(data.meta.key);
         }
-        return { success: true, meta: data?.meta || null };
+        return {
+          success: true,
+          meta: data?.meta || null,
+          // 上传不会自动启用新版本（如覆盖非当前版本时），批量更新据此决定是否调用 activate
+          active: data?.plugin ? Boolean(data.plugin.active) : true,
+        };
       }
       return { success: false, message: message || t('上传失败') };
     },

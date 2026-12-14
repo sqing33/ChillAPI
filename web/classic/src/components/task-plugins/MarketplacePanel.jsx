@@ -18,11 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { Banner, Button, Select, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
-import { RefreshCw, Settings2, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ListRestart, RefreshCw, Settings2, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   deriveInstallState,
+  getMarketplaceUpdates,
   indexHasIntegrityHashes,
   isDefaultMarketplaceSource,
   parseMarketplaceIndex,
@@ -30,6 +31,7 @@ import {
 import MarketplacePluginCard from './MarketplacePluginCard';
 import MarketplaceInstallDialog from './MarketplaceInstallDialog';
 import MarketplaceSourcesDialog from './MarketplaceSourcesDialog';
+import MarketplaceUpdatesDialog from './MarketplaceUpdatesDialog';
 
 const MarketplacePanel = ({
   sources,
@@ -37,6 +39,8 @@ const MarketplacePanel = ({
   saveSources,
   plugins,
   onInstall,
+  uploadPlugin,
+  loadPlugins,
 }) => {
   const { t } = useTranslation();
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -45,7 +49,16 @@ const MarketplacePanel = ({
   const [index, setIndex] = useState(null);
   const [indexLoading, setIndexLoading] = useState(false);
   const [indexError, setIndexError] = useState('');
+  const [updateSelection, setUpdateSelection] = useState(null);
 
+  const updates = useMemo(
+    () =>
+      index && Array.isArray(plugins)
+        ? getMarketplaceUpdates(index, plugins)
+        : [],
+    [index, plugins],
+  );
+  const updateCount = updates.filter((item) => !item.skip).length;
   const sourcesList = sources ?? [];
   const selectedSource =
     sourcesList.find((source) => source.index_url === selectedSourceUrl) ??
@@ -126,6 +139,21 @@ const MarketplacePanel = ({
             >
               {t('刷新')}
             </Button>
+            {updates.length > 0 && (
+              <Button
+                size='small'
+                type={updateCount ? 'primary' : 'tertiary'}
+                icon={<ListRestart size={14} />}
+                disabled={!selectedSource || indexLoading}
+                onClick={() =>
+                  setUpdateSelection({ source: selectedSource, updates })
+                }
+              >
+                {updateCount
+                  ? t('更新全部 ({{total}})', { total: updateCount })
+                  : t('已跳过 ({{total}})', { total: updates.length })}
+              </Button>
+            )}
             <Button
               size='small'
               type='tertiary'
@@ -256,6 +284,18 @@ const MarketplacePanel = ({
         onInstall={handleInstall}
         onClose={() => setInstallTarget(null)}
       />
+      {updateSelection && (
+        <MarketplaceUpdatesDialog
+          source={updateSelection.source}
+          updates={updateSelection.updates}
+          uploadPlugin={uploadPlugin}
+          reloadPlugins={loadPlugins}
+          refreshIndex={() =>
+            loadIndex(updateSelection.source?.index_url)
+          }
+          onClose={() => setUpdateSelection(null)}
+        />
+      )}
     </>
   );
 };

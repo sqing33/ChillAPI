@@ -144,6 +144,23 @@ const parseMarketplacePlugin = (entry) => {
   };
 };
 
+// 撤回条目以源码 sha256 为键，格式不合法时丢弃
+const parseRevokedEntries = (value) => {
+  if (!Array.isArray(value)) return [];
+  const entries = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+    const sha256 =
+      typeof entry.sha256 === 'string' ? entry.sha256.trim().toLowerCase() : '';
+    if (!/^[0-9a-f]{64}$/.test(sha256)) continue;
+    entries.push({
+      sha256,
+      key: typeof entry.key === 'string' ? entry.key : undefined,
+    });
+  }
+  return entries;
+};
+
 // 校验不受信任的索引 JSON 为展示形态；畸形条目跳过而不整体失败
 export const parseMarketplaceIndex = (payload) => {
   if (!payload || typeof payload !== 'object') {
@@ -167,6 +184,7 @@ export const parseMarketplaceIndex = (payload) => {
     indexVersion,
     name: typeof payload.name === 'string' ? payload.name : '',
     plugins,
+    revoked: parseRevokedEntries(payload.revoked),
   };
 };
 
@@ -219,6 +237,54 @@ export const isStaleFactoryOverride = (item) =>
   item.source === 'override_over_factory' &&
   item.factory_meta != null &&
   item.factory_meta.version !== item.meta.version;
+
+// 已安装的源码哈希命中索引的撤回条目时，不再允许升级
+export const findRevokedEntry = (index, sourceHash) => {
+  const hash = (sourceHash || '').trim().toLowerCase();
+  if (!hash) return undefined;
+  return (index?.revoked || []).find((entry) => entry.sha256 === hash);
+};
+
+// 对照索引与已安装插件推导批量更新列表。
+// 仅在当前版本与目标版本都在索引中时才视为可更新；
+// skip 标记阻止自动替换的情况：撤回、禁用、无完整哈希、本地代码已改动
+export const getMarketplaceUpdates = (index, installed) => {
+  const updates = [];
+  const byKey = new Map(
+    (installed || []).map((item) => [item.meta?.key, item]),
+  );
+  for (const plugin of index?.plugins || []) {
+    const local = byKey.get(plugin.key);
+    if (!local || local.meta?.version === plugin.latest) continue;
+    byKey.delete(plugin.key);
+    const current = findMarketplaceVersion(plugin, local.meta?.version);
+    const target = findMarketplaceVersion(plugin, plugin.latest);
+    if (!current || !target) continue;
+
+    let skip;
+    if (
+      findRevokedEntry(index, local.source_hash) ||
+      findRevokedEntry(index, target.sha256)
+    ) {
+      skip = 'revoked';
+    } else if (!local.enabled) {
+      skip = 'disabled';
+    } else if (
+      ![current.sha256, target.sha256, local.source_hash].every(
+        (hash) => hash && /^[0-9a-f]{64}$/i.test(hash),
+      )
+    ) {
+      skip = 'unverified';
+    } else if (
+      (local.source_hash || '').toLowerCase() !==
+      (current.sha256 || '').toLowerCase()
+    ) {
+      skip = 'modified';
+    }
+    updates.push({ plugin, installed: local, target, skip });
+  }
+  return updates;
+};
 
 // 来源具备完整性校验 = 所有列出版本都带 sha256
 export const indexHasIntegrityHashes = (index) =>

@@ -125,6 +125,8 @@ const TaskPluginsPage = () => {
             saveSources={data.saveSources}
             plugins={data.plugins}
             onInstall={data.installMarketplacePlugin}
+            uploadPlugin={data.uploadPlugin}
+            loadPlugins={data.loadPlugins}
           />
         </TabPane>
       </Tabs>
