@@ -60,7 +60,7 @@ const UsersFilters = ({
       stopValidateWithError={false}
       className='w-full md:w-auto order-1 md:order-2'
     >
-      <div className='flex flex-col md:flex-row items-center gap-2 w-full md:w-auto'>
+      <div className='flex flex-col md:flex-row md:flex-wrap items-center gap-2 w-full md:w-auto'>
         <div className='relative w-full md:w-64'>
           <Form.Input
             field='searchKeyword'
@@ -71,13 +71,53 @@ const UsersFilters = ({
             size='small'
           />
         </div>
-        <div className='w-full md:w-48'>
+        <div className='w-full md:w-40'>
           <Form.Select
             field='searchGroup'
             placeholder={t('选择分组')}
             optionList={groupOptions}
             onChange={(value) => {
               // Group change triggers automatic search
+              setTimeout(() => {
+                searchUsers(1, pageSize);
+              }, 100);
+            }}
+            className='w-full'
+            showClear
+            pure
+            size='small'
+          />
+        </div>
+        <div className='w-full md:w-32'>
+          <Form.Select
+            field='searchStatus'
+            placeholder={t('状态')}
+            optionList={[
+              { label: t('已启用'), value: '1' },
+              { label: t('已禁用'), value: '2' },
+              { label: t('已注销'), value: '-1' },
+            ]}
+            onChange={() => {
+              setTimeout(() => {
+                searchUsers(1, pageSize);
+              }, 100);
+            }}
+            className='w-full'
+            showClear
+            pure
+            size='small'
+          />
+        </div>
+        <div className='w-full md:w-32'>
+          <Form.Select
+            field='searchRole'
+            placeholder={t('角色')}
+            optionList={[
+              { label: t('普通用户'), value: '1' },
+              { label: t('管理员'), value: '10' },
+              { label: t('超级管理员'), value: '100' },
+            ]}
+            onChange={() => {
               setTimeout(() => {
                 searchUsers(1, pageSize);
               }, 100);
