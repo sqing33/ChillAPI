@@ -25,14 +25,44 @@ import {
   showError,
   showSuccess,
   showWarning,
-  verifyJSON,
 } from '../../../helpers';
 import { useTranslation } from 'react-i18next';
+import RateLimitVisualEditor from './RateLimitVisualEditor';
+
+const MAX_RATE_LIMIT = 2147483647;
+
+function isValidRateLimitGroupJSON(value) {
+  if (!value || value.trim() === '') return false;
+  try {
+    const parsed = JSON.parse(value);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return false;
+    }
+    for (const limits of Object.values(parsed)) {
+      if (!Array.isArray(limits) || limits.length !== 2) return false;
+      if (!Number.isInteger(limits[0]) || !Number.isInteger(limits[1])) {
+        return false;
+      }
+      if (limits[0] < 0 || limits[1] < 1) return false;
+      if (limits[0] > MAX_RATE_LIMIT || limits[1] > MAX_RATE_LIMIT) {
+        return false;
+      }
+    }
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
 
 export default function RequestRateLimit(props) {
   const { t } = useTranslation();
 
   const [loading, setLoading] = useState(false);
+  const [useVisualEditor, setUseVisualEditor] = useState(true);
   const [inputs, setInputs] = useState({
     ModelRequestRateLimitEnabled: false,
     ModelRequestRateLimitCount: -1,
@@ -46,6 +76,13 @@ export default function RequestRateLimit(props) {
   function onSubmit() {
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
+    if (
+      updateArray.some((item) => item.key === 'ModelRequestRateLimitGroup') &&
+      !isValidRateLimitGroupJSON(inputs.ModelRequestRateLimitGroup)
+    ) {
+      showError(t('不是合法的 JSON 字符串'));
+      return;
+    }
     const requestQueue = updateArray.map((item) => {
       let value = '';
       if (typeof inputs[item.key] === 'boolean') {
@@ -179,54 +216,82 @@ export default function RequestRateLimit(props) {
             </Row>
             <Row>
               <Col xs={24} sm={16}>
-                <Form.TextArea
-                  label={t('分组速率限制')}
-                  placeholder={t(
-                    '{\n  "default": [200, 100],\n  "vip": [0, 1000]\n}',
-                  )}
-                  field={'ModelRequestRateLimitGroup'}
-                  autosize={{ minRows: 5, maxRows: 15 }}
-                  trigger='blur'
-                  stopValidateWithError
-                  rules={[
-                    {
-                      validator: (rule, value) => verifyJSON(value),
-                      message: t('不是合法的 JSON 字符串'),
-                    },
-                  ]}
-                  extraText={
-                    <div>
-                      <p>{t('说明：')}</p>
-                      <ul>
-                        <li>
-                          {t(
-                            '使用 JSON 对象格式，格式为：{"组名": [最多请求次数, 最多请求完成次数]}',
-                          )}
-                        </li>
-                        <li>
-                          {t(
-                            '示例：{"default": [200, 100], "vip": [0, 1000]}。',
-                          )}
-                        </li>
-                        <li>
-                          {t(
-                            '[最多请求次数]必须大于等于0，[最多请求完成次数]必须大于等于1。',
-                          )}
-                        </li>
-                        <li>
-                          {t(
-                            '[最多请求次数]和[最多请求完成次数]的最大值为2147483647。',
-                          )}
-                        </li>
-                        <li>{t('分组速率配置优先级高于全局速率限制。')}</li>
-                        <li>{t('限制周期统一使用上方配置的“限制周期”值。')}</li>
-                      </ul>
-                    </div>
-                  }
-                  onChange={(value) => {
-                    setInputs({ ...inputs, ModelRequestRateLimitGroup: value });
-                  }}
-                />
+                <div className='flex items-center justify-between mb-2'>
+                  <span style={{ fontWeight: 600 }}>
+                    {t('分组速率限制')}
+                  </span>
+                  <Button
+                    size='small'
+                    theme='light'
+                    type='tertiary'
+                    onClick={() => setUseVisualEditor((prev) => !prev)}
+                  >
+                    {useVisualEditor ? t('JSON 模式') : t('可视化模式')}
+                  </Button>
+                </div>
+                {useVisualEditor ? (
+                  <RateLimitVisualEditor
+                    value={inputs.ModelRequestRateLimitGroup}
+                    onChange={(value) =>
+                      setInputs((prev) => ({
+                        ...prev,
+                        ModelRequestRateLimitGroup: value,
+                      }))
+                    }
+                  />
+                ) : (
+                  <Form.TextArea
+                    placeholder={t(
+                      '{\n  "default": [200, 100],\n  "vip": [0, 1000]\n}',
+                    )}
+                    field={'ModelRequestRateLimitGroup'}
+                    autosize={{ minRows: 5, maxRows: 15 }}
+                    trigger='blur'
+                    stopValidateWithError
+                    rules={[
+                      {
+                        validator: (rule, value) =>
+                          isValidRateLimitGroupJSON(value),
+                        message: t('不是合法的 JSON 字符串'),
+                      },
+                    ]}
+                    extraText={
+                      <div>
+                        <p>{t('说明：')}</p>
+                        <ul>
+                          <li>
+                            {t(
+                              '使用 JSON 对象格式，格式为：{"组名": [最多请求次数, 最多请求完成次数]}',
+                            )}
+                          </li>
+                          <li>
+                            {t(
+                              '示例：{"default": [200, 100], "vip": [0, 1000]}。',
+                            )}
+                          </li>
+                          <li>
+                            {t(
+                              '[最多请求次数]必须大于等于0，[最多请求完成次数]必须大于等于1。',
+                            )}
+                          </li>
+                          <li>
+                            {t(
+                              '[最多请求次数]和[最多请求完成次数]的最大值为2147483647。',
+                            )}
+                          </li>
+                          <li>{t('分组速率配置优先级高于全局速率限制。')}</li>
+                          <li>{t('限制周期统一使用上方配置的“限制周期”值。')}</li>
+                        </ul>
+                      </div>
+                    }
+                    onChange={(value) => {
+                      setInputs((prev) => ({
+                        ...prev,
+                        ModelRequestRateLimitGroup: value,
+                      }));
+                    }}
+                  />
+                )}
               </Col>
             </Row>
             <Row>
