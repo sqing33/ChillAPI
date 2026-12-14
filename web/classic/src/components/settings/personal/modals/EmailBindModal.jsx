@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Button, Input, Modal } from '@douyinfe/semi-ui';
+import { Button, Input, Modal, Typography } from '@douyinfe/semi-ui';
 import { IconMail, IconKey } from '@douyinfe/semi-icons';
 import Turnstile from 'react-turnstile';
 
@@ -36,7 +36,14 @@ const EmailBindModal = ({
   turnstileEnabled,
   turnstileSiteKey,
   setTurnstileToken,
+  emailFlow = null,
+  resetEmailFlow,
 }) => {
+  const closeModal = () => {
+    setShowEmailBindModal(false);
+    resetEmailFlow?.();
+  };
+
   return (
     <Modal
       title={
@@ -46,8 +53,9 @@ const EmailBindModal = ({
         </div>
       }
       visible={showEmailBindModal}
-      onCancel={() => setShowEmailBindModal(false)}
+      onCancel={closeModal}
       onOk={bindEmail}
+      okButtonProps={{ loading }}
       size={'small'}
       centered={true}
       maskClosable={false}
@@ -89,6 +97,29 @@ const EmailBindModal = ({
           className='!rounded-lg'
           prefix={<IconKey />}
         />
+
+        {emailFlow?.old_email_required && (
+          <>
+            <Typography.Text type='tertiary' size='small'>
+              {t('当前邮箱：')}
+              {emailFlow.current_email || '-'}
+            </Typography.Text>
+            <Input
+              placeholder={t('原邮箱收到的验证码')}
+              name='old_email_verification_code'
+              value={inputs.old_email_verification_code}
+              onChange={(value) =>
+                handleInputChange('old_email_verification_code', value)
+              }
+              size='large'
+              className='!rounded-lg'
+              prefix={<IconKey />}
+            />
+            <Typography.Text type='warning' size='small'>
+              {t('修改绑定邮箱需要同时验证原邮箱和新邮箱')}
+            </Typography.Text>
+          </>
+        )}
 
         {turnstileEnabled && (
           <div className='flex justify-center'>

@@ -18,7 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useCallback, useState } from 'react';
-import { SecurityProofService, secureProofHeaders } from '../../services/securityProof';
+import {
+  SecurityProofService,
+  secureProofHeaders,
+} from '../../services/securityProof';
 
 const initialState = {
   visible: false,
@@ -26,6 +29,7 @@ const initialState = {
   submitting: false,
   requirements: null,
   method: null,
+  provider: '',
   code: '',
   password: '',
   error: '',
@@ -51,8 +55,9 @@ export const useSecurityProof = () => {
   const [proofState, setProofState] = useState(initialState);
 
   const pickDefaultMethod = (requirements) => {
+    const oauthProviders = requirements?.oauth_providers || [];
     const available = (requirements?.methods || []).filter(
-      (m) => m.available,
+      (m) => m.available && (m.method !== 'oauth' || oauthProviders.length > 0),
     );
     const priority = ['passkey', '2fa', 'password', 'oauth'];
     for (const method of priority) {
@@ -78,6 +83,7 @@ export const useSecurityProof = () => {
           loading: false,
           requirements,
           method: pickDefaultMethod(requirements),
+          provider: requirements?.oauth_providers?.[0]?.slug || '',
         }));
         return true;
       })
@@ -91,9 +97,14 @@ export const useSecurityProof = () => {
     setProofState((prev) => ({
       ...prev,
       method,
+      provider: method === 'oauth' ? prev.provider : '',
       code: '',
       error: '',
     }));
+  }, []);
+
+  const setProofProvider = useCallback((provider) => {
+    setProofState((prev) => ({ ...prev, provider, error: '' }));
   }, []);
 
   const setProofCode = useCallback((code) => {
@@ -115,18 +126,30 @@ export const useSecurityProof = () => {
     });
     try {
       let proofToken = null;
-      const { method, scope, context, code, password, requirements } =
-        proofState;
+      const { method, scope, context, code, password, provider } = proofState;
       if (method === 'password') {
         proofToken = await SecurityProofService.verifyWithPassword(
           scope,
           password,
-          !!requirements?.password_encryption_enabled,
+          context,
         );
       } else if (method === '2fa') {
-        proofToken = await SecurityProofService.verifyWith2FA(scope, code);
+        proofToken = await SecurityProofService.verifyWith2FA(
+          scope,
+          code,
+          context,
+        );
       } else if (method === 'passkey') {
-        proofToken = await SecurityProofService.verifyWithPasskey(scope);
+        proofToken = await SecurityProofService.verifyWithPasskey(
+          scope,
+          context,
+        );
+      } else if (method === 'oauth') {
+        proofToken = await SecurityProofService.verifyWithOAuth(
+          scope,
+          context,
+          provider,
+        );
       } else {
         throw new Error('当前验证方式暂不支持，请选择其他方式');
       }
@@ -154,6 +177,7 @@ export const useSecurityProof = () => {
     selectProofMethod,
     setProofCode,
     setProofPassword,
+    setProofProvider,
     secureProofHeaders,
   };
 };

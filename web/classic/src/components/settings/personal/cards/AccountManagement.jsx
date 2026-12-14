@@ -41,18 +41,22 @@ import {
 import { timestamp2string } from '../../../../helpers';
 import { SiTelegram, SiWechat, SiLinux, SiDiscord } from 'react-icons/si';
 import { UserPlus, ShieldCheck } from 'lucide-react';
-import TelegramLoginButton from 'react-telegram-login';
 import {
   API,
   showError,
   showSuccess,
+  showInfo,
   onGitHubOAuthClicked,
   onOIDCClicked,
   onLinuxDOOAuthClicked,
   onDiscordOAuthClicked,
   onCustomOAuthClicked,
+  onTelegramOAuthClicked,
   getOAuthProviderIcon,
 } from '../../../../helpers';
+import { useSecurityProof } from '../../../../hooks/common/useSecurityProof';
+import { secureProofHeaders } from '../../../../services/securityProof';
+import SecurityProofModal from '../../../common/modals/SecurityProofModal';
 import TwoFASetting from '../components/TwoFASetting';
 
 const AccountManagement = ({
@@ -106,6 +110,33 @@ const AccountManagement = ({
   const [customOAuthBindings, setCustomOAuthBindings] = React.useState([]);
   const [customOAuthLoading, setCustomOAuthLoading] = React.useState({});
 
+  // 绑定/解绑都是安全操作：先取 proof，再带 X-Security-Proof 发起请求
+  const {
+    proofState,
+    requireProof,
+    submitProof,
+    cancelProof,
+    selectProofMethod,
+    setProofCode,
+    setProofPassword,
+    setProofProvider,
+  } = useSecurityProof();
+
+  const bindWithProof = async (provider, launch) => {
+    try {
+      await requireProof({
+        scope: 'account.binding.bind',
+        context: { provider },
+        title: t('绑定账号'),
+        onSuccess: async (proof) => {
+          await launch(proof);
+        },
+      });
+    } catch (error) {
+      showError(error?.message || t('操作失败'));
+    }
+  };
+
   // Fetch custom OAuth bindings
   const loadCustomOAuthBindings = async () => {
     try {
@@ -116,7 +147,9 @@ const AccountManagement = ({
         showError(res.data.message || t('获取绑定信息失败'));
       }
     } catch (error) {
-      showError(error.response?.data?.message || error.message || t('获取绑定信息失败'));
+      showError(
+        error.response?.data?.message || error.message || t('获取绑定信息失败'),
+      );
     }
   };
 
@@ -128,19 +161,43 @@ const AccountManagement = ({
       okText: t('确认'),
       cancelText: t('取消'),
       onOk: async () => {
-        setCustomOAuthLoading((prev) => ({ ...prev, [providerId]: true }));
         try {
-          const res = await API.delete(`/api/user/oauth/bindings/${providerId}`);
-          if (res.data.success) {
-            showSuccess(t('解绑成功'));
-            await loadCustomOAuthBindings();
-          } else {
-            showError(res.data.message);
-          }
+          await requireProof({
+            scope: 'account.binding.unbind',
+            context: { provider_id: Number(providerId) },
+            title: t('解绑账号'),
+            onSuccess: async (proof) => {
+              setCustomOAuthLoading((prev) => ({
+                ...prev,
+                [providerId]: true,
+              }));
+              try {
+                const res = await API.delete(
+                  `/api/user/oauth/bindings/${providerId}`,
+                  { headers: secureProofHeaders(proof) },
+                );
+                if (res.data.success) {
+                  showSuccess(t('解绑成功'));
+                  await loadCustomOAuthBindings();
+                } else {
+                  showError(res.data.message);
+                }
+              } catch (error) {
+                showError(
+                  error.response?.data?.message ||
+                    error.message ||
+                    t('操作失败'),
+                );
+              } finally {
+                setCustomOAuthLoading((prev) => ({
+                  ...prev,
+                  [providerId]: false,
+                }));
+              }
+            },
+          });
         } catch (error) {
-          showError(error.response?.data?.message || error.message || t('操作失败'));
-        } finally {
-          setCustomOAuthLoading((prev) => ({ ...prev, [providerId]: false }));
+          showError(error?.message || t('操作失败'));
         }
       },
     });
@@ -148,19 +205,25 @@ const AccountManagement = ({
 
   // Handle bind custom OAuth
   const handleBindCustomOAuth = (provider) => {
-    onCustomOAuthClicked(provider);
+    bindWithProof(provider.slug, (proof) =>
+      onCustomOAuthClicked(provider, { intent: 'bind', proof }),
+    );
   };
 
   // Check if custom OAuth provider is bound
   const isCustomOAuthBound = (providerId) => {
     const normalizedId = Number(providerId);
-    return customOAuthBindings.some((b) => Number(b.provider_id) === normalizedId);
+    return customOAuthBindings.some(
+      (b) => Number(b.provider_id) === normalizedId,
+    );
   };
 
   // Get binding info for a provider
   const getCustomOAuthBinding = (providerId) => {
     const normalizedId = Number(providerId);
-    return customOAuthBindings.find((b) => Number(b.provider_id) === normalizedId);
+    return customOAuthBindings.find(
+      (b) => Number(b.provider_id) === normalizedId,
+    );
   };
 
   React.useEffect(() => {
@@ -308,7 +371,12 @@ const AccountManagement = ({
                       theme='outline'
                       size='small'
                       onClick={() =>
-                        onGitHubOAuthClicked(status.github_client_id)
+                        bindWithProof('github', (proof) =>
+                          onGitHubOAuthClicked(status.github_client_id, {
+                            intent: 'bind',
+                            proof,
+                          }),
+                        )
                       }
                       disabled={
                         isBound(userState.user?.github_id) ||
@@ -349,7 +417,12 @@ const AccountManagement = ({
                       theme='outline'
                       size='small'
                       onClick={() =>
-                        onDiscordOAuthClicked(status.discord_client_id)
+                        bindWithProof('discord', (proof) =>
+                          onDiscordOAuthClicked(status.discord_client_id, {
+                            intent: 'bind',
+                            proof,
+                          }),
+                        )
                       }
                       disabled={
                         isBound(userState.user?.discord_id) ||
@@ -390,9 +463,13 @@ const AccountManagement = ({
                       theme='outline'
                       size='small'
                       onClick={() =>
-                        onOIDCClicked(
-                          status.oidc_authorization_endpoint,
-                          status.oidc_client_id,
+                        bindWithProof('oidc', (proof) =>
+                          onOIDCClicked(
+                            status.oidc_authorization_endpoint,
+                            status.oidc_client_id,
+                            false,
+                            { intent: 'bind', proof },
+                          ),
                         )
                       }
                       disabled={
@@ -471,12 +548,18 @@ const AccountManagement = ({
                   {t('点击下方按钮通过 Telegram 完成绑定')}
                 </div>
                 <div className='flex justify-center'>
-                  <div className='scale-90'>
-                    <TelegramLoginButton
-                      dataAuthUrl='/api/oauth/telegram/bind'
-                      botName={status.telegram_bot_name}
-                    />
-                  </div>
+                  <Button
+                    type='primary'
+                    theme='solid'
+                    onClick={() => {
+                      setShowTelegramBindModal(false);
+                      bindWithProof('telegram', (proof) =>
+                        onTelegramOAuthClicked({ intent: 'bind', proof }),
+                      );
+                    }}
+                  >
+                    {t('使用 Telegram 完成绑定')}
+                  </Button>
                 </div>
               </Modal>
 
@@ -508,7 +591,12 @@ const AccountManagement = ({
                       theme='outline'
                       size='small'
                       onClick={() =>
-                        onLinuxDOOAuthClicked(status.linuxdo_client_id)
+                        bindWithProof('linuxdo', (proof) =>
+                          onLinuxDOOAuthClicked(status.linuxdo_client_id, {
+                            intent: 'bind',
+                            proof,
+                          }),
+                        )
                       }
                       disabled={
                         isBound(userState.user?.linux_do_id) ||
@@ -558,7 +646,10 @@ const AccountManagement = ({
                               size='small'
                               loading={customOAuthLoading[provider.id]}
                               onClick={() =>
-                                handleUnbindCustomOAuth(provider.id, provider.name)
+                                handleUnbindCustomOAuth(
+                                  provider.id,
+                                  provider.name,
+                                )
                               }
                             >
                               {t('解绑')}
@@ -623,7 +714,9 @@ const AccountManagement = ({
                             <span>
                               {t('最近使用')}:{' '}
                               {accessTokenStatus.last_used_at
-                                ? timestamp2string(accessTokenStatus.last_used_at)
+                                ? timestamp2string(
+                                    accessTokenStatus.last_used_at,
+                                  )
                                 : t('从未使用')}
                             </span>
                           </div>
@@ -803,6 +896,17 @@ const AccountManagement = ({
           </div>
         </TabPane>
       </Tabs>
+
+      <SecurityProofModal
+        proofState={proofState}
+        submitProof={submitProof}
+        cancelProof={cancelProof}
+        selectProofMethod={selectProofMethod}
+        setProofCode={setProofCode}
+        setProofPassword={setProofPassword}
+        setProofProvider={setProofProvider}
+        t={t}
+      />
     </Card>
   );
 };

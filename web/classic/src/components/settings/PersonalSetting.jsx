@@ -58,6 +58,7 @@ const PersonalSetting = () => {
   const [inputs, setInputs] = useState({
     wechat_verification_code: '',
     email_verification_code: '',
+    old_email_verification_code: '',
     email: '',
     self_account_deletion_confirmation: '',
     original_password: '',
@@ -68,6 +69,8 @@ const PersonalSetting = () => {
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showWeChatBindModal, setShowWeChatBindModal] = useState(false);
   const [showEmailBindModal, setShowEmailBindModal] = useState(false);
+  // 邮箱绑定新流程：/bind/start 返回的 flow_token 与是否需要旧邮箱验证码
+  const [emailFlow, setEmailFlow] = useState(null);
   const [showAccountDeleteModal, setShowAccountDeleteModal] = useState(false);
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
@@ -116,6 +119,7 @@ const PersonalSetting = () => {
     selectProofMethod: selectSelfServiceProofMethod,
     setProofCode: setSelfServiceProofCode,
     setProofPassword: setSelfServiceProofPassword,
+    setProofProvider: setSelfServiceProofProvider,
   } = useSecurityProof();
 
   useEffect(() => {
@@ -209,9 +213,13 @@ const PersonalSetting = () => {
         scope: 'access_token.generate',
         title: t('生成访问令牌'),
         onSuccess: async (proof) => {
-          const res = await API.post('/api/user/token', {}, {
-            headers: secureProofHeaders(proof),
-          });
+          const res = await API.post(
+            '/api/user/token',
+            {},
+            {
+              headers: secureProofHeaders(proof),
+            },
+          );
           const { success, message, data } = res.data;
           if (success) {
             setSystemToken(data);
@@ -433,15 +441,30 @@ const PersonalSetting = () => {
 
   const bindWeChat = async () => {
     if (inputs.wechat_verification_code === '') return;
-    const res = await API.post('/api/oauth/wechat/bind', {
-      code: inputs.wechat_verification_code,
-    });
-    const { success, message } = res.data;
-    if (success) {
-      showSuccess(t('微信账户绑定成功！'));
-      setShowWeChatBindModal(false);
-    } else {
-      showError(message);
+    const code = inputs.wechat_verification_code;
+    try {
+      await requireSelfServiceProof({
+        scope: 'account.binding.bind',
+        context: { provider: 'wechat', code },
+        title: t('绑定微信'),
+        onSuccess: async (proof) => {
+          const res = await API.post(
+            '/api/oauth/wechat/bind',
+            { code },
+            { headers: secureProofHeaders(proof) },
+          );
+          const { success, message } = res.data;
+          if (success) {
+            showSuccess(t('微信账户绑定成功！'));
+            setShowWeChatBindModal(false);
+            await getUserData();
+          } else {
+            showError(message);
+          }
+        },
+      });
+    } catch (error) {
+      showError(error?.message || t('操作失败'));
     }
   };
 
@@ -483,33 +506,82 @@ const PersonalSetting = () => {
 
     // 首次设置密码与修改密码都是安全操作，需要先换取操作证明
     await requireSelfServiceProof({
-      scope: inputs.original_password === '' ? 'account.password.set' : 'account.password.change',
+      scope:
+        inputs.original_password === ''
+          ? 'account.password.set'
+          : 'account.password.change',
       title: t('修改密码'),
       onSuccess: changePasswordCall,
     });
   };
 
+  // 邮箱绑定：先取 account.binding.bind 证明调用 /bind/start 建立 flow，
+  // 之后的“重新发送”只重发验证码，不再重复取证明。
   const sendVerificationCode = async () => {
     if (inputs.email === '') {
       showError(t('请输入邮箱！'));
       return;
     }
-    setDisableButton(true);
     if (turnstileEnabled && turnstileToken === '') {
       showInfo(t('请稍后几秒重试，Turnstile 正在检查用户环境！'));
       return;
     }
-    setLoading(true);
-    const res = await API.get(
-      `/api/verification?email=${inputs.email}&turnstile=${turnstileToken}`,
-    );
-    const { success, message } = res.data;
-    if (success) {
-      showSuccess(t('验证码发送成功，请检查邮箱！'));
-    } else {
-      showError(message);
+
+    if (emailFlow?.flow_token) {
+      setLoading(true);
+      try {
+        const res = await API.post('/api/oauth/email/bind/resend', {
+          flow_token: emailFlow.flow_token,
+        });
+        const { success, message, data } = res.data;
+        if (success) {
+          setEmailFlow(data);
+          setDisableButton(true);
+          setCountdown(30);
+          showSuccess(t('验证码发送成功，请检查邮箱！'));
+        } else {
+          showError(message);
+        }
+      } catch (error) {
+        showError(t('验证码发送失败，请重试'));
+      } finally {
+        setLoading(false);
+      }
+      return;
     }
-    setLoading(false);
+
+    try {
+      await requireSelfServiceProof({
+        scope: 'account.binding.bind',
+        context: { provider: 'email', email: inputs.email },
+        title: t('绑定邮箱'),
+        onSuccess: async (proof) => {
+          setLoading(true);
+          try {
+            const res = await API.post(
+              '/api/oauth/email/bind/start',
+              { email: inputs.email },
+              { headers: secureProofHeaders(proof) },
+            );
+            const { success, message, data } = res.data;
+            if (success) {
+              setEmailFlow(data);
+              setDisableButton(true);
+              setCountdown(30);
+              showSuccess(t('验证码发送成功，请检查邮箱！'));
+            } else {
+              showError(message);
+            }
+          } catch (error) {
+            showError(t('验证码发送失败，请重试'));
+          } finally {
+            setLoading(false);
+          }
+        },
+      });
+    } catch (error) {
+      showError(error?.message || t('操作失败'));
+    }
   };
 
   const bindEmail = async () => {
@@ -517,20 +589,43 @@ const PersonalSetting = () => {
       showError(t('请输入邮箱验证码！'));
       return;
     }
-    setLoading(true);
-    const res = await API.post('/api/oauth/email/bind', {
-      email: inputs.email,
-      code: inputs.email_verification_code,
-    });
-    const { success, message } = res.data;
-    if (success) {
-      showSuccess(t('邮箱账户绑定成功！'));
-      setShowEmailBindModal(false);
-      userState.user.email = inputs.email;
-    } else {
-      showError(message);
+    if (!emailFlow?.flow_token) {
+      showError(t('请先获取邮箱验证码'));
+      return;
     }
-    setLoading(false);
+    if (emailFlow.old_email_required && !inputs.old_email_verification_code) {
+      showError(t('请输入原邮箱验证码'));
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await API.post('/api/oauth/email/bind', {
+        flow_token: emailFlow.flow_token,
+        new_code: inputs.email_verification_code,
+        old_code: inputs.old_email_verification_code || '',
+      });
+      const { success, message, data } = res.data;
+      if (success) {
+        showSuccess(t('邮箱账户绑定成功！'));
+        setShowEmailBindModal(false);
+        setEmailFlow(null);
+        setInputs((prev) => ({
+          ...prev,
+          email_verification_code: '',
+          old_email_verification_code: '',
+        }));
+        if (data?.notification_warning) {
+          showInfo(t('安全通知邮件发送失败，请检查邮箱配置'));
+        }
+        await getUserData();
+      } else {
+        showError(message);
+      }
+    } catch (error) {
+      showError(t('邮箱绑定失败，请重试'));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const copyText = async (text) => {
@@ -630,7 +725,14 @@ const PersonalSetting = () => {
                 userState={userState}
                 status={status}
                 systemToken={systemToken}
-                setShowEmailBindModal={setShowEmailBindModal}
+                setShowEmailBindModal={(visible) => {
+                  if (visible) {
+                    setEmailFlow(null);
+                    setDisableButton(false);
+                    setCountdown(30);
+                  }
+                  setShowEmailBindModal(visible);
+                }}
                 setShowWeChatBindModal={setShowWeChatBindModal}
                 generateAccessToken={generateAccessToken}
                 handleSystemTokenClick={handleSystemTokenClick}
@@ -677,6 +779,12 @@ const PersonalSetting = () => {
         turnstileEnabled={turnstileEnabled}
         turnstileSiteKey={turnstileSiteKey}
         setTurnstileToken={setTurnstileToken}
+        emailFlow={emailFlow}
+        resetEmailFlow={() => {
+          setEmailFlow(null);
+          setDisableButton(false);
+          setCountdown(30);
+        }}
       />
 
       <WeChatBindModal
@@ -731,6 +839,7 @@ const PersonalSetting = () => {
         selectProofMethod={selectSelfServiceProofMethod}
         setProofCode={setSelfServiceProofCode}
         setProofPassword={setSelfServiceProofPassword}
+        setProofProvider={setSelfServiceProofProvider}
         t={t}
       />
     </div>

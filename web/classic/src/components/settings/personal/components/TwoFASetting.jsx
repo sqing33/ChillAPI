@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { API, showError, showSuccess, showWarning } from '../../../../helpers';
+import {
+  API,
+  showError,
+  showSuccess,
+  showWarning,
+  saveAuthBundle,
+} from '../../../../helpers';
 import {
   Banner,
   Button,
@@ -58,6 +64,7 @@ const TwoFASetting = ({ t }) => {
     selectProofMethod,
     setProofCode,
     setProofPassword,
+    setProofProvider,
   } = useSecurityProof();
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState({
@@ -103,9 +110,13 @@ const TwoFASetting = ({ t }) => {
         scope: '2fa.setup',
         title: t('设置两步验证'),
         onSuccess: async (proof) => {
-          const res = await API.post('/api/user/2fa/setup', {}, {
-            headers: secureProofHeaders(proof),
-          });
+          const res = await API.post(
+            '/api/user/2fa/setup',
+            {},
+            {
+              headers: secureProofHeaders(proof),
+            },
+          );
           if (res.data.success) {
             setSetupData(res.data.data);
             setSetupModalVisible(true);
@@ -131,10 +142,13 @@ const TwoFASetting = ({ t }) => {
 
     setLoading(true);
     try {
+      // 启用需要 setup 返回的 flow_token 绑定这次注册流程
       const res = await API.post('/api/user/2fa/enable', {
         code: verificationCode,
+        flow_token: setupData?.flow_token,
       });
       if (res.data.success) {
+        saveAuthBundle(res.data.data);
         showSuccess(t('两步验证启用成功！'));
         setEnableModalVisible(false);
         setSetupModalVisible(false);
@@ -176,6 +190,7 @@ const TwoFASetting = ({ t }) => {
         { headers: secureProofHeaders(proof) },
       );
       if (res.data.success) {
+        saveAuthBundle(res.data.data);
         showSuccess(t('两步验证已禁用'));
         setDisableModalVisible(false);
         setVerificationCode('');
@@ -211,6 +226,7 @@ const TwoFASetting = ({ t }) => {
         { headers: secureProofHeaders(proof) },
       );
       if (res.data.success) {
+        saveAuthBundle(res.data.data);
         setBackupCodes(res.data.data.backup_codes);
         showSuccess(t('备用码重新生成成功'));
         setVerificationCode('');
@@ -761,6 +777,7 @@ const TwoFASetting = ({ t }) => {
         selectProofMethod={selectProofMethod}
         setProofCode={setProofCode}
         setProofPassword={setProofPassword}
+        setProofProvider={setProofProvider}
         t={t}
       />
     </>

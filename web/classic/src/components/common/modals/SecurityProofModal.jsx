@@ -18,7 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Button, Input, Modal, Radio, RadioGroup, Typography } from '@douyinfe/semi-ui';
+import {
+  Button,
+  Input,
+  Modal,
+  Radio,
+  RadioGroup,
+  Typography,
+} from '@douyinfe/semi-ui';
 
 const METHOD_LABELS = {
   password: '账号密码',
@@ -31,7 +38,7 @@ const METHOD_HINTS = {
   password: '输入账号密码以确认是本人操作',
   '2fa': '输入验证器 App 中的 6 位验证码或备用码',
   passkey: '点击确认后按提示完成 Passkey 验证',
-  oauth: '暂不支持，请选择其他验证方式',
+  oauth: '在弹出的窗口中完成已绑定第三方账号的授权',
 };
 
 const SecurityProofModal = ({
@@ -41,14 +48,31 @@ const SecurityProofModal = ({
   selectProofMethod,
   setProofCode,
   setProofPassword,
+  setProofProvider,
   t,
 }) => {
   if (!proofState?.visible) return null;
-  const { requirements, method, code, password, error, loading, submitting } =
-    proofState;
+  const {
+    requirements,
+    method,
+    provider,
+    code,
+    password,
+    error,
+    loading,
+    submitting,
+  } = proofState;
+  const oauthProviders = requirements?.oauth_providers || [];
   const availableMethods = (requirements?.methods || []).filter(
-    (m) => m.available && m.method !== 'oauth',
+    (m) => m.available && (m.method !== 'oauth' || oauthProviders.length > 0),
   );
+
+  const submitDisabled =
+    loading ||
+    !method ||
+    (method === '2fa' && !code.trim()) ||
+    (method === 'password' && !password) ||
+    (method === 'oauth' && !provider);
 
   return (
     <Modal
@@ -63,12 +87,7 @@ const SecurityProofModal = ({
           <Button
             theme='solid'
             loading={submitting}
-            disabled={
-              loading ||
-              !method ||
-              (method === '2fa' && !code.trim()) ||
-              (method === 'password' && !password)
-            }
+            disabled={submitDisabled}
             onClick={submitProof}
           >
             {t('确认')}
@@ -118,6 +137,18 @@ const SecurityProofModal = ({
                 if (e.key === 'Enter') submitProof();
               }}
             />
+          )}
+          {method === 'oauth' && oauthProviders.length > 1 && (
+            <RadioGroup
+              value={provider}
+              onChange={(e) => setProofProvider?.(e.target.value)}
+            >
+              {oauthProviders.map((item) => (
+                <Radio key={item.slug} value={item.slug}>
+                  {item.name || item.slug}
+                </Radio>
+              ))}
+            </RadioGroup>
           )}
           {error && <Typography.Text type='danger'>{error}</Typography.Text>}
         </div>
