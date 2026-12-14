@@ -44,6 +44,44 @@ import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import CustomOAuthSetting from './CustomOAuthSetting';
 
+function isValidTaskPublicAddress(value) {
+  if (value === '') return true;
+  if (
+    value !== value.trim() ||
+    !/^https?:\/\//i.test(value) ||
+    value.includes('?') ||
+    value.includes('#')
+  ) {
+    return false;
+  }
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    if (codePoint <= 0x1f || codePoint === 0x7f || character === '\\') {
+      return false;
+    }
+  }
+  try {
+    const url = new URL(value);
+    const authorityStart = value.indexOf('//') + 2;
+    const pathStart = value.indexOf('/', authorityStart);
+    const authority = value.slice(
+      authorityStart,
+      pathStart === -1 ? value.length : pathStart,
+    );
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.hostname.length > 0 &&
+      !authority.includes('@') &&
+      url.username === '' &&
+      url.password === '' &&
+      url.search === '' &&
+      url.hash === ''
+    );
+  } catch (error) {
+    return false;
+  }
+}
+
 const SystemSetting = () => {
   const { t } = useTranslation();
   let [inputs, setInputs] = useState({
@@ -101,6 +139,7 @@ const SystemSetting = () => {
     LinuxDOClientSecret: '',
     LinuxDOMinimumTrustLevel: '',
     ServerAddress: '',
+    TaskPublicAddress: '',
     // SSRF防护配置
     'fetch_setting.enable_ssrf_protection': true,
     'fetch_setting.allow_private_ip': '',
@@ -317,6 +356,18 @@ const SystemSetting = () => {
   const submitServerAddress = async () => {
     let ServerAddress = removeTrailingSlash(inputs.ServerAddress);
     await updateOptions([{ key: 'ServerAddress', value: ServerAddress }]);
+  };
+
+  const submitTaskPublicAddress = async () => {
+    const raw = inputs.TaskPublicAddress || '';
+    if (!isValidTaskPublicAddress(raw)) {
+      showError(t('请输入不带凭据、查询参数或片段的 HTTP(S) 绝对地址'));
+      return;
+    }
+    const TaskPublicAddress = raw.replace(/\/+$/, '');
+    await updateOptions([
+      { key: 'TaskPublicAddress', value: TaskPublicAddress },
+    ]);
   };
 
   const submitSMTP = async () => {
@@ -728,10 +779,31 @@ const SystemSetting = () => {
                         )}
                       />
                     </Col>
+                    <Col xs={24} sm={24} md={24} lg={24} xl={24}>
+                      <Form.Input
+                        field='TaskPublicAddress'
+                        label={t('任务公网地址')}
+                        placeholder='https://media.example.com/tasks'
+                        extraText={t(
+                          '异步任务媒体文件的公网基础地址，支持独立媒体域名、端口或 Nginx 路径前缀；留空时回退到服务器地址。',
+                        )}
+                      />
+                    </Col>
                   </Row>
-                  <Button onClick={submitServerAddress}>
-                    {t('更新服务器地址')}
-                  </Button>
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Button onClick={submitServerAddress}>
+                      {t('更新服务器地址')}
+                    </Button>
+                    <Button onClick={submitTaskPublicAddress}>
+                      {t('更新任务公网地址')}
+                    </Button>
+                  </div>
                 </Form.Section>
               </Card>
 
