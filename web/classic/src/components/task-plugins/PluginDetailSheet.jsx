@@ -33,6 +33,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import PluginMetadataCard from './PluginMetadataCard';
+import PluginPartsBadges from './PluginPartsBadges';
+import PluginIcon from './PluginIcon';
 import UsageSchemaTable from './UsageSchemaTable';
 import JavaScriptViewer from './JavaScriptViewer';
 import SourceDiff from './SourceDiff';
@@ -59,10 +61,30 @@ const PluginDetailSheet = ({
   const [comparing, setComparing] = useState(false);
 
   const key = plugin?.meta?.key ?? '';
+  const meta = detail?.meta ?? plugin?.meta ?? {};
   const description = resolveLocalizedText(
-    detail?.meta?.description ?? plugin?.meta?.description,
+    meta.description,
     i18n.language,
   );
+  const parts = {
+    task: detail?.task ?? true,
+    provider: detail?.provider ?? Boolean(meta.relay?.length),
+    login: detail?.login ?? false,
+    transform: detail?.transform ?? false,
+  };
+  const usageProfiles = detail?.meta?.usageProfiles ?? [];
+  const groupedUsageModels = new Set(
+    usageProfiles.flatMap((profile) => profile.models ?? []),
+  );
+  const defaultUsageModels = (detail?.meta?.models ?? []).filter(
+    (model) => !groupedUsageModels.has(model),
+  );
+  const hasDefaultUsageSchema =
+    detail?.meta?.usageSchema &&
+    Object.keys(detail.meta.usageSchema).length > 0;
+  const showDefaultUsage =
+    hasDefaultUsageSchema &&
+    (usageProfiles.length === 0 || defaultUsageModels.length > 0);
 
   const handleCompareChange = async (value) => {
     setCompareVersion(value || '');
@@ -112,17 +134,30 @@ const PluginDetailSheet = ({
     <SideSheet
       placement='right'
       title={
-        <div>
-          <Typography.Text strong className='text-base'>
-            {detail?.meta?.name ?? plugin?.meta?.name}
-          </Typography.Text>
-          <div>
-            <Typography.Text type='tertiary' className='font-mono text-xs'>
-              {key}
+        <div className='flex min-w-0 items-start gap-3'>
+          <span className='mt-0.5 shrink-0'>
+            <PluginIcon
+              plugin={{ ...meta, hasIcon: detail?.has_icon }}
+              size={26}
+            />
+          </span>
+          <div className='min-w-0'>
+            <Typography.Text strong className='text-base break-words'>
+              {meta.name}
             </Typography.Text>
-            {description ? (
-              <div className='mt-1 text-xs text-gray-500'>{description}</div>
-            ) : null}
+            <div>
+              <Typography.Text type='tertiary' className='font-mono text-xs'>
+                {key}
+              </Typography.Text>
+              {description ? (
+                <div className='mt-1 text-xs text-gray-500 break-words'>
+                  {description}
+                </div>
+              ) : null}
+              <div className='mt-1.5'>
+                <PluginPartsBadges {...parts} />
+              </div>
+            </div>
           </div>
         </div>
       }
@@ -136,16 +171,51 @@ const PluginDetailSheet = ({
         <Skeleton active />
       ) : detail ? (
         <div className='space-y-4'>
-          <PluginMetadataCard meta={detail.meta} />
+          <PluginMetadataCard
+            meta={detail.meta}
+            parts={detail}
+            skippedRoutes={detail.skipped_routes}
+            transformHooks={detail.transform_hooks}
+          />
           <Card title={t('计费参数')} bodyStyle={{ padding: 16 }}>
-            {detail.meta.usageSchema &&
-            Object.keys(detail.meta.usageSchema).length > 0 ? (
-              <UsageSchemaTable schema={detail.meta.usageSchema} />
-            ) : (
+            {showDefaultUsage ? (
+              <div className='space-y-3'>
+                {usageProfiles.length > 0 && defaultUsageModels.length > 0 ? (
+                  <div className='flex flex-wrap items-center gap-1.5'>
+                    <span className='text-xs text-gray-400'>
+                      {t('默认计费模型')}
+                    </span>
+                    {defaultUsageModels.map((model) => (
+                      <Tag key={model} size='small' className='font-mono'>
+                        {model}
+                      </Tag>
+                    ))}
+                  </div>
+                ) : null}
+                <UsageSchemaTable schema={detail.meta.usageSchema} />
+              </div>
+            ) : null}
+            {usageProfiles.map((profile, index) => (
+              <div
+                key={(profile.models ?? []).join(',') || index}
+                className='mt-4 space-y-3 border-t pt-4 first:mt-0 first:border-t-0 first:pt-0'
+              >
+                <div className='flex flex-wrap items-center gap-1.5'>
+                  <span className='text-xs text-gray-400'>{t('适用模型')}</span>
+                  {(profile.models ?? []).map((model) => (
+                    <Tag key={model} size='small' className='font-mono'>
+                      {model}
+                    </Tag>
+                  ))}
+                </div>
+                <UsageSchemaTable schema={profile.schema} />
+              </div>
+            ))}
+            {!showDefaultUsage && usageProfiles.length === 0 ? (
               <p className='text-sm text-gray-400'>
                 {t('未声明计费参数')}
               </p>
-            )}
+            ) : null}
           </Card>
           <Tabs
             activeKey={activeTab}
