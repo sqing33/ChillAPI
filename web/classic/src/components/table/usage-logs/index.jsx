@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import React, { useState } from 'react';
 import CardPro from '../../common/ui/CardPro';
 import LogsTable from './UsageLogsTable';
 import LogsActions from './UsageLogsActions';
@@ -27,6 +27,7 @@ import UserInfoModal from './modals/UserInfoModal';
 import ChannelAffinityUsageCacheModal from './modals/ChannelAffinityUsageCacheModal';
 import ParamOverrideModal from './modals/ParamOverrideModal';
 import RequestPayloadModal from './modals/RequestPayloadModal';
+import ExportLogsModal from './modals/ExportLogsModal';
 import { useLogsData } from '../../../hooks/usage-logs/useUsageLogsData';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 import { createCardProPagination } from '../../../helpers/utils';
@@ -34,10 +35,16 @@ import { createCardProPagination } from '../../../helpers/utils';
 const LogsPage = (props) => {
   const logsData = useLogsData(props);
   const isMobile = useIsMobile();
+  const [showExportModal, setShowExportModal] = useState(false);
 
   return (
     <>
       {/* Modals */}
+      <ExportLogsModal
+        visible={showExportModal}
+        logsData={logsData}
+        onCancel={() => setShowExportModal(false)}
+      />
       <ColumnSelectorModal {...logsData} />
       <UserInfoModal {...logsData} />
       <ChannelAffinityUsageCacheModal {...logsData} />
@@ -52,7 +59,12 @@ const LogsPage = (props) => {
       {/* Main Content */}
       <CardPro
         type='type2'
-        statsArea={<LogsActions {...logsData} />}
+        statsArea={
+          <LogsActions
+            {...logsData}
+            onExport={() => setShowExportModal(true)}
+          />
+        }
         searchArea={<LogsFilters {...logsData} />}
         paginationArea={createCardProPagination({
           currentPage: logsData.activePage,

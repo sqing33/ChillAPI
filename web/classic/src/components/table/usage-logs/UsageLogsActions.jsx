@@ -18,11 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Tag, Space, Skeleton } from '@douyinfe/semi-ui';
+import { Button, Tag, Space, Skeleton } from '@douyinfe/semi-ui';
+import { IconDownload } from '@douyinfe/semi-icons';
 import { renderNumber, renderQuota } from '../../../helpers';
 import { useMinimumLoadingTime } from '../../../hooks/common/useMinimumLoadingTime';
 
-const LogsActions = ({ stat, loadingStat, showStat, t }) => {
+const LogsActions = ({ stat, loadingStat, showStat, t, onExport }) => {
   const showSkeleton = useMinimumLoadingTime(loadingStat);
   const needSkeleton = !showStat || showSkeleton;
 
@@ -39,6 +40,16 @@ const LogsActions = ({ stat, loadingStat, showStat, t }) => {
     <div className='flex flex-col md:flex-row justify-between items-start md:items-center gap-2 w-full'>
       <Skeleton loading={needSkeleton} active placeholder={placeholder}>
         <Space>
+          {onExport && (
+            <Button
+              size='small'
+              type='tertiary'
+              icon={<IconDownload />}
+              onClick={onExport}
+            >
+              {t('导出日志')}
+            </Button>
+          )}
           <Tag
             color='blue'
             style={{
