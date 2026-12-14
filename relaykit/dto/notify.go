@@ -12,8 +12,8 @@ const ContentValueParam = "{{value}}"
 const (
 	NotifyTypeQuotaExceed   = "quota_exceed"
 	NotifyTypeChannelUpdate = "channel_update"
-	NotifyTypeChannelTest   = "channel_test"
 	NotifyTypePricingChange = "pricing_change"
+	NotifyTypeChannelTest   = "channel_test"
 )
 
 func NewNotify(t string, title string, content string, values []any) Notify {

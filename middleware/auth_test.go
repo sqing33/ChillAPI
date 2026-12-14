@@ -289,7 +289,8 @@ func TestTokenAuthRejectsKeysOfDeletedUser(t *testing.T) {
 		require.Equal(t, http.StatusOK, request(path).Code, path)
 	}
 
-	require.NoError(t, model.DeleteUserById(user.Id))
+	_, err := model.DeleteUserById(user.Id)
+	require.NoError(t, err)
 
 	for _, path := range []string{"/v1/chat/completions", "/api/usage/token"} {
 		response := request(path)

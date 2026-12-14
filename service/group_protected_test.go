@@ -42,7 +42,7 @@ func configureGroupProtectionTest(t *testing.T) {
 func TestGetUserUsableGroupsHidesProtectedGroupFromNonMembers(t *testing.T) {
 	configureGroupProtectionTest(t)
 
-	usable := GetUserUsableGroups("User", common.RoleCommonUser)
+	usable := GetUserUsableGroupsForRole("User", common.RoleCommonUser)
 
 	assert.NotContains(t, usable, "Admin")
 	assert.Contains(t, usable, "User")
@@ -52,7 +52,7 @@ func TestGetUserUsableGroupsHidesProtectedGroupFromNonMembers(t *testing.T) {
 func TestGetUserUsableGroupsKeepsProtectedGroupForMembers(t *testing.T) {
 	configureGroupProtectionTest(t)
 
-	usable := GetUserUsableGroups("Admin", common.RoleCommonUser)
+	usable := GetUserUsableGroupsForRole("Admin", common.RoleCommonUser)
 
 	assert.Contains(t, usable, "Admin")
 	assert.Contains(t, usable, "User")
@@ -61,7 +61,7 @@ func TestGetUserUsableGroupsKeepsProtectedGroupForMembers(t *testing.T) {
 func TestGetUserUsableGroupsRootIsNotBlockedByProtectedGroup(t *testing.T) {
 	configureGroupProtectionTest(t)
 
-	usable := GetUserUsableGroups("User", common.RoleRootUser)
+	usable := GetUserUsableGroupsForRole("User", common.RoleRootUser)
 
 	assert.Contains(t, usable, "Admin")
 }
@@ -71,7 +71,7 @@ func TestSpecialUsableGroupCannotLeakProtectedGroup(t *testing.T) {
 	special := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup
 	require.NoError(t, types.LoadFromJsonString(special, `{"User":{"+:Admin":"管理员分组"}}`))
 
-	usable := GetUserUsableGroups("User", common.RoleCommonUser)
+	usable := GetUserUsableGroupsForRole("User", common.RoleCommonUser)
 
 	assert.NotContains(t, usable, "Admin")
 }
@@ -79,17 +79,17 @@ func TestSpecialUsableGroupCannotLeakProtectedGroup(t *testing.T) {
 func TestIsUserSelectableGroupRespectsProtectedGroupMembership(t *testing.T) {
 	configureGroupProtectionTest(t)
 
-	assert.False(t, IsUserSelectableGroup("User", common.RoleCommonUser, "Admin"))
-	assert.True(t, IsUserSelectableGroup("Admin", common.RoleCommonUser, "Admin"))
-	assert.True(t, IsUserSelectableGroup("User", common.RoleRootUser, "Admin"))
+	assert.False(t, IsUserSelectableGroupForRole("User", common.RoleCommonUser, "Admin"))
+	assert.True(t, IsUserSelectableGroupForRole("Admin", common.RoleCommonUser, "Admin"))
+	assert.True(t, IsUserSelectableGroupForRole("User", common.RoleRootUser, "Admin"))
 }
 
 func TestGetUserAutoGroupSkipsProtectedGroupForNonMembers(t *testing.T) {
 	configureGroupProtectionTest(t)
 	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["User","Admin"]`))
 
-	assert.Equal(t, []string{"User"}, GetUserAutoGroup("User", common.RoleCommonUser))
-	assert.Equal(t, []string{"User", "Admin"}, GetUserAutoGroup("Admin", common.RoleCommonUser))
+	assert.Equal(t, []string{"User"}, GetUserAutoGroupForRole("User", common.RoleCommonUser))
+	assert.Equal(t, []string{"User", "Admin"}, GetUserAutoGroupForRole("Admin", common.RoleCommonUser))
 }
 
 func TestResolveGroupRatioMultipliesUserGroupRatio(t *testing.T) {

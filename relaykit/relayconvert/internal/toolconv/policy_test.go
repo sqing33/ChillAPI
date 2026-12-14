@@ -102,101 +102,211 @@ func TestSafePolicyRejectsRequestPhaseHostedToolLoss(t *testing.T) {
 	assert.True(t, hasDiagnosticCode(diagnostics, "unsupported_hosted_tool"))
 }
 
-func responsesNamespaceRequest(t *testing.T, tools []map[string]any) *dto.OpenAIResponsesRequest {
+func codexResponsesToolsRequest(t *testing.T, toolChoice any, extraTools ...map[string]any) *dto.OpenAIResponsesRequest {
 	t.Helper()
-	raw, err := kitutil.Marshal(tools)
-	require.NoError(t, err)
-	return &dto.OpenAIResponsesRequest{Model: "gpt-5", Tools: raw}
-}
-
-func TestResponsesNamespaceToolsFlattenToFunctions(t *testing.T) {
-	t.Parallel()
-
-	request := responsesNamespaceRequest(t, []map[string]any{{
-		"type":        "namespace",
-		"name":        "collaboration",
-		"description": "Agent collaboration tools",
-		"tools": []map[string]any{{
-			"type":        "function",
-			"name":        "spawn_agent",
-			"description": "Spawn a subagent",
-			"parameters":  map[string]any{"type": "object"},
-		}},
-	}})
-
-	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, request)
-	require.NoError(t, err)
-	require.Len(t, set.Definitions, 1)
-
-	definition := set.Definitions[0]
-	assert.Equal(t, KindFunction, definition.Kind)
-	assert.Equal(t, "collaboration", definition.Namespace)
-	assert.Equal(t, "collaboration__spawn_agent", definition.Name)
-	require.NotNil(t, definition.Function)
-	assert.Equal(t, "collaboration__spawn_agent", definition.Function.Name)
-	assert.Contains(t, definition.Function.Description, "Agent collaboration tools")
-	assert.Contains(t, definition.Function.Description, "Spawn a subagent")
-	assert.True(t, hasDiagnosticCode(set.Diagnostics, "tool_namespace_flattened"))
-
-	assert.Equal(t, map[string]string{"collaboration__spawn_agent": "collaboration"}, ResponsesToolNamespaces(set))
-}
-
-func TestResponsesDefaultNamespaceKeepsBareNames(t *testing.T) {
-	t.Parallel()
-
-	request := responsesNamespaceRequest(t, []map[string]any{{
-		"type": "namespace",
-		"name": convmeta.DefaultResponsesToolNamespace,
-		"tools": []map[string]any{{
-			"type": "function",
-			"name": "shell",
-		}},
-	}})
-
-	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, request)
-	require.NoError(t, err)
-	require.Len(t, set.Definitions, 1)
-	assert.Equal(t, "shell", set.Definitions[0].Name)
-	assert.Nil(t, ResponsesToolNamespaces(set))
-}
-
-func TestResponsesNamespaceNameCollisionDropsLaterTool(t *testing.T) {
-	t.Parallel()
-
-	request := responsesNamespaceRequest(t, []map[string]any{
-		{"type": "function", "name": "collaboration__spawn_agent"},
+	tools := []map[string]any{
 		{
-			"type": "namespace",
-			"name": "collaboration",
-			"tools": []map[string]any{
-				{"type": "function", "name": "spawn_agent"},
+			"type":        "custom",
+			"name":        "exec",
+			"description": "Run code.",
+			"format":      map[string]any{"type": "grammar", "syntax": "lark", "definition": "start: /.+/"},
+		},
+		{"type": "function", "name": "wait", "parameters": map[string]any{"type": "object"}},
+	}
+	tools = append(tools, extraTools...)
+	rawTools, err := kitutil.Marshal(tools)
+	require.NoError(t, err)
+	request := &dto.OpenAIResponsesRequest{Model: "gpt-test", Tools: rawTools}
+	if toolChoice != nil {
+		request.ToolChoice, err = kitutil.Marshal(toolChoice)
+		require.NoError(t, err)
+	}
+	return request
+}
+
+// responsesCustomToolTargets are the upstream protocols that receive a
+// Responses custom tool as a function taking one string argument.
+var responsesCustomToolTargets = []struct {
+	format  types.RelayFormat
+	request func() any
+}{
+	{types.RelayFormatOpenAI, func() any { return &dto.GeneralOpenAIRequest{Model: "gpt-test"} }},
+	{types.RelayFormatClaude, func() any { return &dto.ClaudeRequest{Model: "claude-test"} }},
+	{types.RelayFormatGemini, func() any { return &dto.GeminiChatRequest{} }},
+}
+
+// attachedFunctions returns the function declarations and the tool choice
+// that AttachRequest wrote into a Chat, Claude, or Gemini request, decoded
+// from their wire JSON.
+func attachedFunctions(t *testing.T, out any) ([]map[string]any, any) {
+	t.Helper()
+	var (
+		functions []map[string]any
+		choice    any
+		err       error
+	)
+	switch target := out.(type) {
+	case *dto.GeneralOpenAIRequest:
+		for _, tool := range target.Tools {
+			function, err := kitutil.Any2Type[map[string]any](tool.Function)
+			require.NoError(t, err)
+			functions = append(functions, function)
+		}
+		choice, err = kitutil.Any2Type[any](target.ToolChoice)
+	case *dto.ClaudeRequest:
+		functions, err = kitutil.Any2Type[[]map[string]any](target.Tools)
+		require.NoError(t, err)
+		choice, err = kitutil.Any2Type[any](target.ToolChoice)
+	case *dto.GeminiChatRequest:
+		var groups []struct {
+			FunctionDeclarations []map[string]any `json:"functionDeclarations"`
+		}
+		require.NoError(t, kitutil.Unmarshal(target.Tools, &groups))
+		require.Len(t, groups, 1)
+		functions = groups[0].FunctionDeclarations
+		choice, err = kitutil.Any2Type[any](target.ToolConfig)
+	default:
+		require.FailNow(t, "unexpected request type", "%T", out)
+	}
+	require.NoError(t, err)
+	return functions, choice
+}
+
+func TestResponsesCustomToolReachesEachTargetAsStringInputFunction(t *testing.T) {
+	t.Parallel()
+
+	const execDescription = "Run code.\n\nThis tool takes freeform text. Put the complete raw text in the \"input\" argument.\n\nThe input must match this Lark grammar:\nstart: /.+/"
+	inputSchema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"input": map[string]any{"type": "string", "description": "Raw input for the tool."},
+		},
+		"required":             []any{"input"},
+		"additionalProperties": false,
+	}
+	expected := map[types.RelayFormat]struct {
+		functions []map[string]any
+		choice    any
+	}{
+		types.RelayFormatOpenAI: {
+			functions: []map[string]any{
+				{"name": "exec", "description": execDescription, "parameters": inputSchema},
+				{"name": "wait", "parameters": map[string]any{"type": "object"}},
+			},
+			choice: map[string]any{"type": "function", "function": map[string]any{"name": "exec"}},
+		},
+		types.RelayFormatClaude: {
+			functions: []map[string]any{
+				{"name": "exec", "description": execDescription, "input_schema": inputSchema},
+				{"name": "wait", "input_schema": map[string]any{"type": "object", "properties": map[string]any{}}},
+			},
+			choice: map[string]any{"type": "tool", "name": "exec"},
+		},
+		// Gemini receives the cleaned OpenAPI schema without additionalProperties.
+		types.RelayFormatGemini: {
+			functions: []map[string]any{
+				{"name": "exec", "description": execDescription, "parameters": map[string]any{
+					"type": "OBJECT",
+					"properties": map[string]any{
+						"input": map[string]any{"type": "STRING", "description": "Raw input for the tool."},
+					},
+					"required": []any{"input"},
+				}},
+				{"name": "wait", "parameters": map[string]any{"type": "OBJECT"}},
+			},
+			choice: map[string]any{"functionCallingConfig": map[string]any{"mode": "ANY", "allowedFunctionNames": []any{"exec"}}},
+		},
+	}
+
+	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, codexResponsesToolsRequest(t, map[string]any{"type": "custom", "name": "exec"}))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]struct{}{"exec": {}}, ResponsesCustomToolNames(set))
+
+	for _, target := range responsesCustomToolTargets {
+		t.Run(string(target.format), func(t *testing.T) {
+			out, diagnostics, err := AttachRequest(target.format, target.request(), set, &convmeta.Options{ToolLossPolicy: types.ConversionLossPolicySafe})
+			require.NoError(t, err)
+			functions, choice := attachedFunctions(t, out)
+			assert.Equal(t, expected[target.format].functions, functions)
+			assert.Equal(t, expected[target.format].choice, choice)
+			assert.True(t, hasDiagnosticCode(diagnostics, "custom_tool_as_function"))
+			assert.False(t, hasDiagnosticCode(diagnostics, "unsupported_hosted_tool"))
+			assert.False(t, hasDiagnosticCode(diagnostics, "unsupported_tool_choice"))
+
+			_, _, err = AttachRequest(target.format, target.request(), set, &convmeta.Options{ToolLossPolicy: types.ConversionLossPolicyStrict})
+			var loss *types.ConversionLossError
+			require.ErrorAs(t, err, &loss)
+			assert.True(t, hasDiagnosticCode(loss.Diagnostics, "custom_tool_as_function"))
+		})
+	}
+}
+
+func TestResponsesCustomToolNameConflictIsDropped(t *testing.T) {
+	t.Parallel()
+
+	// The custom exec loses to the function exec, so a choice naming it has no
+	// sent tool to point at and must stay unconverted.
+	request := codexResponsesToolsRequest(t, map[string]any{"type": "custom", "name": "exec"},
+		map[string]any{"type": "function", "name": "exec", "parameters": map[string]any{"type": "object"}},
+		map[string]any{"type": "custom", "name": "apply_patch"},
+		map[string]any{"type": "custom", "name": "apply_patch", "description": "duplicate"},
+	)
+	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, request)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]struct{}{"apply_patch": {}}, ResponsesCustomToolNames(set))
+
+	for _, target := range responsesCustomToolTargets {
+		t.Run(string(target.format), func(t *testing.T) {
+			out, diagnostics, err := AttachRequest(target.format, target.request(), set, &convmeta.Options{})
+			require.NoError(t, err)
+			functions, choice := attachedFunctions(t, out)
+			require.Len(t, functions, 3)
+			names := make([]string, 0, len(functions))
+			for _, function := range functions {
+				names = append(names, function["name"].(string))
+			}
+			assert.Equal(t, []string{"wait", "exec", "apply_patch"}, names)
+			// Only the custom definitions carry a description, so the kept exec
+			// is the function one.
+			assert.NotContains(t, functions[1], "description")
+			assert.NotContains(t, functions[2]["description"], "duplicate")
+			assert.Nil(t, choice)
+			assert.True(t, hasDiagnosticCode(diagnostics, "custom_tool_name_conflict"))
+			assert.True(t, hasDiagnosticCode(diagnostics, "unsupported_tool_choice"))
+
+			_, _, err = AttachRequest(target.format, target.request(), set, &convmeta.Options{ToolLossPolicy: types.ConversionLossPolicySafe})
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestResponsesFunctionWithTopLevelOneOfIsFlattenedForClaude(t *testing.T) {
+	t.Parallel()
+
+	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, codexResponsesToolsRequest(t, nil, map[string]any{
+		"type": "function",
+		"name": "automation_update",
+		"parameters": map[string]any{
+			"oneOf": []any{
+				map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}, "prompt": map[string]any{"type": "string"}}, "required": []any{"id", "prompt"}},
+				map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}, "paused": map[string]any{"type": "boolean"}}, "required": []any{"id", "paused"}},
 			},
 		},
-	})
-
-	_, set, err := ExtractRequest(types.RelayFormatOpenAIResponses, request)
+	}))
 	require.NoError(t, err)
-	require.Len(t, set.Definitions, 1)
-	assert.Empty(t, set.Definitions[0].Namespace)
-	assert.True(t, hasDiagnosticCode(set.Diagnostics, "namespaced_tool_dropped"))
-}
 
-func TestResponsesToolNameRestoresNamespace(t *testing.T) {
-	t.Parallel()
-
-	state := &convmeta.ResponsesToolState{
-		Namespaces: map[string]string{"collaboration__spawn_agent": "collaboration"},
-	}
-	namespace, name := state.ResponsesToolName("collaboration__spawn_agent")
-	assert.Equal(t, "collaboration", namespace)
-	assert.Equal(t, "spawn_agent", name)
-
-	namespace, name = state.ResponsesToolName("shell")
-	assert.Empty(t, namespace)
-	assert.Equal(t, "shell", name)
-
-	var nilState *convmeta.ResponsesToolState
-	namespace, name = nilState.ResponsesToolName("collaboration__spawn_agent")
-	assert.Empty(t, namespace)
-	assert.Equal(t, "collaboration__spawn_agent", name)
+	out, diagnostics, err := AttachRequest(types.RelayFormatClaude, &dto.ClaudeRequest{Model: "claude-test"}, set, nil)
+	require.NoError(t, err)
+	functions, _ := attachedFunctions(t, out)
+	require.Len(t, functions, 3)
+	assert.Equal(t, map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"id":     map[string]any{"type": "string"},
+			"prompt": map[string]any{"type": "string"},
+			"paused": map[string]any{"type": "boolean"},
+		},
+		"required": []any{"id"},
+	}, functions[2]["input_schema"])
+	assert.True(t, hasDiagnosticCode(diagnostics, "claude_top_level_schema_union_flattened"))
 }

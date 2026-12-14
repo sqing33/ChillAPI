@@ -14,7 +14,6 @@ const (
 	ContextKeyTokenUnlimited         ContextKey = "token_unlimited_quota"
 	ContextKeyTokenKey               ContextKey = "token_key"
 	ContextKeyTokenId                ContextKey = "token_id"
-	ContextKeyTokenName              ContextKey = "token_name"
 	ContextKeyTokenGroup             ContextKey = "token_group"
 	ContextKeyOriginTasks            ContextKey = "origin_tasks"
 	ContextKeyChannelConstraints     ContextKey = "channel_constraints"
@@ -24,18 +23,12 @@ const (
 	ContextKeyTokenAutoGroups        ContextKey = "token_auto_groups"
 
 	/* channel related keys */
-	ContextKeyChannelId         ContextKey = "channel_id"
-	ContextKeyChannelName       ContextKey = "channel_name"
-	ContextKeyChannelCreateTime ContextKey = "channel_create_time"
-	ContextKeyChannelBaseUrl    ContextKey = "base_url"
-	ContextKeyChannelType       ContextKey = "channel_type"
-	ContextKeyChannelSetting    ContextKey = "channel_setting"
-	// ContextKeyUpstreamRequestOrigin records the scheme and host actually
-	// dialed for this request, so error masking can cover absolute Advanced
-	// Custom routes that differ from the channel base URL.
-	ContextKeyUpstreamRequestOrigin ContextKey = "upstream_request_origin"
-	// ContextKeyResponseStreamStatus carries the per-attempt stream outcome.
-	ContextKeyResponseStreamStatus     ContextKey = "response_stream_status"
+	ContextKeyChannelId                ContextKey = "channel_id"
+	ContextKeyChannelName              ContextKey = "channel_name"
+	ContextKeyChannelCreateTime        ContextKey = "channel_create_time"
+	ContextKeyChannelBaseUrl           ContextKey = "base_url"
+	ContextKeyChannelType              ContextKey = "channel_type"
+	ContextKeyChannelSetting           ContextKey = "channel_setting"
 	ContextKeyChannelOtherSetting      ContextKey = "channel_other_setting"
 	ContextKeyChannelParamOverride     ContextKey = "param_override"
 	ContextKeyChannelHeaderOverride    ContextKey = "header_override"
@@ -46,10 +39,14 @@ const (
 	ContextKeyChannelIsMultiKey        ContextKey = "channel_is_multi_key"
 	ContextKeyChannelMultiKeyIndex     ContextKey = "channel_multi_key_index"
 	ContextKeyChannelKey               ContextKey = "channel_key"
-	// ContextKeyChannelForceKeyIndex pins one key of a multi-key channel for the
-	// current request. Only channel tests set it, to probe an auto-disabled key
-	// for recovery; production traffic never pins a key.
-	ContextKeyChannelForceKeyIndex ContextKey = "channel_force_key_index"
+	// ContextKeyProviderPlugin holds the jsplugin.PinnedPlugin whose relay
+	// routes serve this request on a task plugin channel.
+	ContextKeyProviderPlugin ContextKey = "provider_plugin"
+
+	// ContextKeyUpstreamRequestOrigin is the scheme and host of the last upstream
+	// request, which differs from the base URL for absolute Advanced Custom routes
+	// and for adaptors that build official endpoints themselves.
+	ContextKeyUpstreamRequestOrigin ContextKey = "upstream_request_origin"
 
 	ContextKeyAutoGroup           ContextKey = "auto_group"
 	ContextKeyAutoGroupIndex      ContextKey = "auto_group_index"
@@ -64,9 +61,6 @@ const (
 	ContextKeyUserGroup   ContextKey = "user_group"
 	ContextKeyUsingGroup  ContextKey = "group"
 	ContextKeyUserName    ContextKey = "username"
-	// ContextKeyUserRole 是 relay 路径上的用户角色。后台鉴权使用 c.Set("role", ...)，
-	// 两条链路不要混用，避免同名键语义不一致。
-	ContextKeyUserRole ContextKey = "user_role"
 
 	ContextKeyLocalCountTokens ContextKey = "local_count_tokens"
 
@@ -80,8 +74,12 @@ const (
 	ContextKeyAdminRejectReason ContextKey = "admin_reject_reason"
 
 	// ContextKeyLanguage stores the user's language preference for i18n
-	ContextKeyLanguage ContextKey = "language"
-	ContextKeyIsStream ContextKey = "is_stream"
+	ContextKeyLanguage             ContextKey = "language"
+	ContextKeyIsStream             ContextKey = "is_stream"
+	ContextKeyResponseStreamStatus ContextKey = "response_stream_status"
+	// ContextKeyConsumeLog holds the *model.RecordConsumeLogParams of the
+	// request's last consume log, which request plugin report hooks read.
+	ContextKeyConsumeLog ContextKey = "consume_log"
 
 	// ContextKeyAuditLogged marks that the current request has already recorded
 	// a manage/operation audit log inside the handler. When set, the admin-audit

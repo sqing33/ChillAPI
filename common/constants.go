@@ -35,11 +35,15 @@ var DefaultCollapseSidebar = false // default value of collapse sidebar
 var SessionSecret = uuid.New().String()
 var CryptoSecret = uuid.New().String()
 var SessionCookieSecure = false
+
+// DefaultLanguage is the DEFAULT_LANGUAGE environment variable: the language of
+// server log lines and of text for a reader who states no language: en, zh-CN
+// or zh-TW. English when empty.
+var DefaultLanguage string
 var SessionCookieTrustedURLs []string
 
 const (
 	DefaultUserSessionActiveLimit           = 50
-	DefaultUserSessionIdleTimeoutSeconds    = 0
 	DefaultUserSessionIssuanceLimit         = 100
 	DefaultUserSessionIssuanceWindowSeconds = 24 * 60 * 60
 	DefaultUserSessionRevokedRetentionDays  = 7
@@ -48,7 +52,6 @@ const (
 
 var (
 	UserSessionActiveLimit           = DefaultUserSessionActiveLimit
-	UserSessionIdleTimeoutSeconds    = int64(DefaultUserSessionIdleTimeoutSeconds)
 	UserSessionIssuanceLimit         = DefaultUserSessionIssuanceLimit
 	UserSessionIssuanceWindowSeconds = int64(DefaultUserSessionIssuanceWindowSeconds)
 	UserSessionRevokedRetentionDays  = DefaultUserSessionRevokedRetentionDays
@@ -130,34 +133,14 @@ var QuotaForInvitee = 0
 var ChannelDisableThreshold = 5.0
 var AutomaticDisableChannelEnabled = false
 var AutomaticEnableChannelEnabled = false
+var QuotaRemindEnabled = true
 var QuotaRemindThreshold = 1000
+
+// PreConsumedQuota is retained for old option clients; token reservations now
+// use quota_setting.pre_consume_multiplier and the estimated input cost.
 var PreConsumedQuota = 500
 
 var RetryTimes = 0
-
-// ChannelRetryTimes caps how many extra attempts a single channel gets, in
-// place, before the retry loop drops to the next priority tier. Same-channel
-// retries reuse the channel (prompt cache stays warm) and only re-pick a key
-// for multi-key channels. It is an independent budget: it applies even when
-// RetryTimes is 0, so a single-tier deployment still retries a flaky channel.
-var ChannelRetryTimes = 3
-
-// ChannelRetrySlowFailSeconds classifies an attempt as a "slow failure": the
-// attempt burned at least this long and still failed without streaming any
-// content to the client. 0 disables the classification.
-var ChannelRetrySlowFailSeconds = 120
-
-// ChannelRetrySlowFailCount drops the remaining same-channel budget once this
-// many consecutive attempts fail slowly. A slow channel is unlikely to recover
-// quickly, so spending the whole budget on it only delays the priority drop.
-// 0 disables the rule.
-var ChannelRetrySlowFailCount = 2
-
-// MaxRelayAttempts is a hard ceiling on total upstream attempts for one
-// request, independent of how the retry budgets above are configured. It keeps
-// a misconfiguration (for example RetryTimes and ChannelRetryTimes both large)
-// from turning one request into an unbounded fan-out.
-const MaxRelayAttempts = 20
 
 //var RootUserEmail = ""
 
@@ -190,6 +173,9 @@ var RelayTimeout int // unit is second
 
 var RelayIdleConnTimeout int // unit is second
 
+var RelayHTTP2PingIdleTimeout int // seconds without incoming frames before probing; 0 disables probes
+var RelayHTTP2PingTimeout int     // seconds to wait for a PING acknowledgement
+
 // RelayResponseHeaderTimeout limits how long the relay transport waits for the
 // upstream response headers after the request has been fully written.
 // 0 disables it (previous behaviour: wait forever).
@@ -219,18 +205,6 @@ const (
 	RoleRootUser   = 100
 )
 
-// DefaultRootGroup 是超级管理员默认所属的分组。该分组默认受保护，
-// 仅本组用户可用，管理员可把指定用户显式指派进来。
-// 该分组同时是默认的无限额度分组（见 setting/ratio_setting 的默认无限额度分组）。
-const DefaultRootGroup = "Admin"
-
-// DefaultUserGroup 是普通用户默认所属的分组。
-const DefaultUserGroup = "User"
-
-// DefaultUnlimitedGroup 是默认的无限额度分组。该组成员的钱包余额被置为
-// common.UnlimitedQuota，消耗照常统计但不受限制。
-const DefaultUnlimitedGroup = "Free"
-
 func IsValidateRole(role int) bool {
 	return role == RoleGuestUser || role == RoleCommonUser || role == RoleAdminUser || role == RoleRootUser
 }
@@ -252,6 +226,10 @@ var (
 	GlobalWebRateLimitEnable   bool
 	GlobalWebRateLimitNum      int
 	GlobalWebRateLimitDuration int64
+
+	GlobalStaticRateLimitEnable   bool
+	GlobalStaticRateLimitNum      int
+	GlobalStaticRateLimitDuration int64
 
 	CriticalRateLimitEnable   bool
 	CriticalRateLimitNum            = 20

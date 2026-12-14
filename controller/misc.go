@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -8,27 +10,24 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
-	"github.com/QuantumNous/new-api/setting/auto_refresh_setting"
 	"github.com/QuantumNous/new-api/setting/console_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/semaphore"
 )
 
 func TestStatus(c *gin.Context) {
 	err := model.PingDB()
 	if err != nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"success": false,
-			"message": "数据库连接失败",
-		})
+		writeAccountStatusError(c, http.StatusServiceUnavailable, "Database connection failed")
 		return
 	}
 	// 获取HTTP统计信息
@@ -49,7 +48,6 @@ func GetStatus(c *gin.Context) {
 	defer common.OptionMapRWMutex.RUnlock()
 
 	legalSetting := system_setting.GetLegalSettings()
-	autoRefreshSetting := auto_refresh_setting.GetAutoRefreshSetting()
 
 	data := gin.H{
 		"version":                     common.Version,
@@ -65,7 +63,7 @@ func GetStatus(c *gin.Context) {
 		"telegram_oauth":              common.TelegramOAuthEnabled,
 		"telegram_oauth_configured":   oauth.TelegramConfigurationError() == nil,
 		"telegram_bot_name":           common.TelegramBotName,
-		"theme":                       system_setting.GetThemeSettings().Frontend,
+		"theme":                       "default",
 		"system_name":                 common.SystemName,
 		"logo":                        common.Logo,
 		"footer_html":                 common.Footer,
@@ -89,10 +87,14 @@ func GetStatus(c *gin.Context) {
 		"default_collapse_sidebar":      common.DefaultCollapseSidebar,
 		"mj_notify_enabled":             setting.MjNotifyEnabled,
 		"chats":                         setting.Chats,
-		"image_model_settings":          common.OptionMap["ImageModelSettings"],
 		"demo_site_enabled":             operation_setting.DemoSiteEnabled,
 		"self_use_mode_enabled":         operation_setting.SelfUseModeEnabled,
+		"register_enabled":              common.RegisterEnabled,
+		"password_login_enabled":        common.PasswordLoginEnabled,
+		"password_register_enabled":     common.PasswordRegisterEnabled,
 		"default_use_auto_group":        setting.DefaultUseAutoGroup,
+
+		"password_login_encryption_enabled": common.PasswordLoginEncryptionEnabled,
 
 		"usd_exchange_rate": operation_setting.USDExchangeRate,
 		"price":             operation_setting.Price,
@@ -107,16 +109,6 @@ func GetStatus(c *gin.Context) {
 		// 模块管理配置
 		"HeaderNavModules":    common.OptionMap["HeaderNavModules"],
 		"SidebarModulesAdmin": common.OptionMap["SidebarModulesAdmin"],
-		"HomePageMode":        common.OptionMap["HomePageMode"],
-		"HomeGalleryImages":   common.OptionMap["HomeGalleryImages"],
-
-		// 控制台自定义背景(空字符串表示使用默认打包背景)
-		"ConsoleBackgroundURL": common.OptionMap["ConsoleBackgroundURL"],
-		// 其他页面的自定义背景(空字符串表示使用默认打包背景)
-		"LoginBackgroundURL":        common.OptionMap["LoginBackgroundURL"],
-		"PricingBackgroundURL":      common.OptionMap["PricingBackgroundURL"],
-		"HomeShowcaseBackgroundURL": common.OptionMap["HomeShowcaseBackgroundURL"],
-		"CoverBackgroundURL":        common.OptionMap["CoverBackgroundURL"],
 
 		"oidc_enabled":                system_setting.GetOIDCSettings().Enabled,
 		"oidc_client_id":              system_setting.GetOIDCSettings().ClientId,
@@ -126,7 +118,6 @@ func GetStatus(c *gin.Context) {
 		"passkey_display_name":        passkeySetting.RPDisplayName,
 		"passkey_rp_id":               passkeySetting.EffectiveRPID(),
 		"passkey_rp_ids":              passkeySetting.RelyingPartyIDs(),
-		"passkey_origins":             passkeySetting.Origins,
 		"passkey_allow_insecure":      passkeySetting.AllowInsecureOrigin,
 		"passkey_user_verification":   passkeySetting.UserVerification,
 		"passkey_attachment":          passkeySetting.AttachmentPreference,
@@ -134,11 +125,10 @@ func GetStatus(c *gin.Context) {
 		"user_agreement_enabled":      legalSetting.UserAgreement != "",
 		"privacy_policy_enabled":      legalSetting.PrivacyPolicy != "",
 		"checkin_enabled":             operation_setting.GetCheckinSetting().Enabled,
-
-		// 管理页自动刷新。/api/option/ 只有 root 能读，而令牌管理与两个日志页
-		// 所有登录用户可见，所以配置必须经这里下发。
-		"auto_refresh_enabled":          autoRefreshSetting.Enabled,
-		"auto_refresh_interval_seconds": autoRefreshSetting.IntervalSeconds,
+		"log_export_enabled":          operation_setting.GetLogSetting().UserExportEnabled,
+		"log_max_range_days":          operation_setting.GetLogSetting().MaxRangeDays,
+		"quota_remind_enabled":        common.QuotaRemindEnabled,
+		"quota_remind_threshold":      common.QuotaRemindThreshold,
 	}
 
 	// 根据启用状态注入可选内容
@@ -228,6 +218,182 @@ func GetHomePageContent(c *gin.Context) {
 	serveRevalidatedJSON(c, homePageContent)
 }
 
+// Limit anonymous email work independently of the per-IP request limits.
+const maxAccountEmails = 32
+
+var accountEmailSlots = semaphore.NewWeighted(maxAccountEmails)
+
+// WaitForAccountEmails drains accepted work after HTTP shutdown, before the DB closes.
+func WaitForAccountEmails(ctx context.Context) error {
+	if err := accountEmailSlots.Acquire(ctx, maxAccountEmails); err != nil {
+		return err
+	}
+	accountEmailSlots.Release(maxAccountEmails)
+	return nil
+}
+
+// Keep both the account lookup and provider latency out of the HTTP response.
+// Never pass a pooled Gin context or the original request to the worker.
+func dispatchAccountEmail(c *gin.Context, email string, deliver func(email, lang, requestID string)) {
+	lang, requestID := i18n.StatedLang(c), c.GetString(common.RequestIdKey)
+	if !accountEmailSlots.TryAcquire(1) {
+		common.ApiErrorStatus(c, http.StatusServiceUnavailable, common.NewMessage("Please try again later."))
+		return
+	}
+	go func() {
+		defer accountEmailSlots.Release(1)
+		defer func() {
+			if recover() != nil {
+				common.SysError(common.LogText("Account email worker panicked (request %s)", requestID))
+			}
+		}()
+		deliver(email, lang, requestID)
+	}()
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+}
+
+func SendEmailVerification(c *gin.Context) {
+	requireEmail, err := passwordRegistrationPolicy()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !requireEmail {
+		common.ApiErrorT(c, "Email verification for registration is disabled")
+		return
+	}
+	email, err := service.ValidateAccountEmail(c.Query("email"))
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	dispatchAccountEmail(c, email, deliverRegistrationEmail)
+}
+
+func deliverRegistrationEmail(email, lang, requestID string) {
+	count, err := model.CountUsersByEmail(email)
+	if err != nil {
+		common.SysError(common.LogText("Registration email lookup failed (request %s)", requestID))
+		return
+	}
+	if count > 0 {
+		return
+	}
+	// Registration may have closed while the lookup was in flight.
+	if requireEmail, err := passwordRegistrationPolicy(); err != nil || !requireEmail {
+		return
+	}
+	common.OptionMapRWMutex.RLock()
+	systemName := map[string]any{"SystemName": common.SystemName}
+	common.OptionMapRWMutex.RUnlock()
+	code := common.GenerateVerificationCode(6)
+	subject := i18n.Translate(lang, i18n.MsgEmailVerificationSubject, systemName)
+	content := fmt.Sprintf("<p>%s</p><p>%s</p><p>%s</p>",
+		i18n.Translate(lang, i18n.MsgEmailVerificationGreeting, systemName),
+		i18n.Translate(lang, i18n.MsgEmailVerificationCode, map[string]any{"Code": code}),
+		i18n.Translate(lang, i18n.MsgEmailVerificationValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
+	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
+	if err := common.SendEmail(subject, email, content); err != nil {
+		// A later delivery may already have replaced this code.
+		common.ConsumeCodeWithKey(email, code, common.EmailVerificationPurpose)
+		common.SysError(common.LogText("Registration email delivery failed (request %s, error %T)", requestID, err))
+	}
+}
+
+func SendPasswordResetEmail(c *gin.Context) {
+	if !requirePasswordLogin(c) {
+		return
+	}
+	email := model.NormalizeEmail(c.Query("email"))
+	if err := common.Validate.Var(email, "required,email"); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	dispatchAccountEmail(c, email, deliverPasswordResetEmail)
+}
+
+func deliverPasswordResetEmail(email, lang, requestID string) {
+	user, err := model.GetUniqueUserByEmail(email)
+	if err != nil {
+		if !errors.Is(err, model.ErrEmailNotFound) {
+			common.SysError(common.LogText("Password reset email lookup failed (request %s)", requestID))
+		}
+		return
+	}
+	storedEmail := model.NormalizeEmail(user.Email)
+	if storedEmail == "" || storedEmail != email {
+		return
+	}
+	common.OptionMapRWMutex.RLock()
+	enabled, serverAddress := common.PasswordLoginEnabled, system_setting.ServerAddress
+	systemName := map[string]any{"SystemName": common.SystemName}
+	common.OptionMapRWMutex.RUnlock()
+	if !enabled {
+		return
+	}
+	if preferred := user.GetSetting().Language; preferred != "" {
+		lang = preferred
+	}
+	code := common.GenerateVerificationCode(0)
+	link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", serverAddress, url.QueryEscape(storedEmail), url.QueryEscape(code))
+	linkParams := map[string]any{"Link": link}
+	subject := i18n.Translate(lang, i18n.MsgEmailPasswordResetSubject, systemName)
+	content := fmt.Sprintf("<p>%s</p><p>%s</p><p>%s </p><p>%s</p>",
+		i18n.Translate(lang, i18n.MsgEmailPasswordResetGreeting, systemName),
+		i18n.Translate(lang, i18n.MsgEmailPasswordResetLink, linkParams),
+		i18n.Translate(lang, i18n.MsgEmailPasswordResetLinkFallback, linkParams),
+		i18n.Translate(lang, i18n.MsgEmailPasswordResetValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
+	// Keep the mailbox spelling on file for delivery, including legacy mixed-case local parts.
+	common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+	if err := common.SendEmail(subject, strings.TrimSpace(user.Email), content); err != nil {
+		common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
+		common.SysError(common.LogText("Password reset email delivery failed (request %s, error %T)", requestID, err))
+	}
+}
+
+type PasswordResetRequest struct {
+	Email string `json:"email"`
+	Token string `json:"token"`
+}
+
+func ResetPassword(c *gin.Context) {
+	if !requirePasswordLogin(c) {
+		return
+	}
+	var req PasswordResetRequest
+	err := common.DecodeJson(c.Request.Body, &req)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	req.Email = model.NormalizeEmail(req.Email)
+	if req.Email == "" || req.Token == "" {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	if !common.ConsumeCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
+		common.ApiErrorT(c, "Password reset link is invalid or has expired")
+		return
+	}
+	password := common.GenerateVerificationCode(12)
+	err = model.ResetUserPasswordByEmail(req.Email, password)
+	if err != nil {
+		if errors.Is(err, model.ErrEmailNotFound) || errors.Is(err, model.ErrEmailAmbiguous) {
+			common.ApiErrorT(c, "Password reset link is invalid or has expired")
+			return
+		}
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    password,
+	})
+	return
+}
+
+// 本地补丁：首页展示配置（本地自研首页设置，上游未保留）。
 func GetHomePageSettings(c *gin.Context) {
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
@@ -241,119 +407,4 @@ func GetHomePageSettings(c *gin.Context) {
 			"prompt_presets": common.OptionMap["ImagePromptPresets"],
 		},
 	})
-	return
-}
-
-func SendEmailVerification(c *gin.Context) {
-	email, err := service.ValidateAccountEmail(c.Query("email"))
-	if err != nil {
-		writeSecurityOperationError(c, err)
-		return
-	}
-
-	if model.IsEmailAlreadyTaken(email) {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "邮箱地址已被占用",
-		})
-		return
-	}
-	code := common.GenerateVerificationCode(6)
-	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
-	subject := fmt.Sprintf("%s邮箱验证邮件", common.SystemName)
-	content := fmt.Sprintf("<p>您好，你正在进行%s邮箱验证。</p>"+
-		"<p>您的验证码为: <strong>%s</strong></p>"+
-		"<p>验证码 %d 分钟内有效，如果不是本人操作，请忽略。</p>", common.SystemName, code, common.VerificationValidMinutes)
-	err = common.SendEmail(subject, email, content)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-	})
-	return
-}
-
-func SendPasswordResetEmail(c *gin.Context) {
-	email := model.NormalizeEmail(c.Query("email"))
-	if err := common.Validate.Var(email, "required,email"); err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "无效的参数",
-		})
-		return
-	}
-	// 只有归一化后精确等于库内地址时才发信：既避免相似地址命中，也保证验证码
-	// 与投递地址一致
-	if user, err := model.GetUniqueUserByEmail(email); err == nil {
-		storedEmail := model.NormalizeEmail(user.Email)
-		if storedEmail != "" && storedEmail == email {
-			code := common.GenerateVerificationCode(0)
-			common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
-			link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, url.QueryEscape(storedEmail), url.QueryEscape(code))
-			subject := fmt.Sprintf("%s密码重置", common.SystemName)
-			content := fmt.Sprintf("<p>您好，你正在进行%s密码重置。</p>"+
-				"<p>点击 <a href='%s'>此处</a> 进行密码重置。</p>"+
-				"<p>如果链接无法点击，请尝试点击下面的链接或将其复制到浏览器中打开：<br> %s </p>"+
-				"<p>重置链接 %d 分钟内有效，如果不是本人操作，请忽略。</p>", common.SystemName, link, link, common.VerificationValidMinutes)
-			// 保留库内邮箱的原始写法投递（历史数据可能有大小写混合的本地部分）
-			err := common.SendEmail(subject, strings.TrimSpace(user.Email), content)
-			if err != nil {
-				// 投递失败就作废刚生成的码；若已被更新的请求覆盖，这里也不会误删新码
-				common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
-				logger.LogError(c.Request.Context(), fmt.Sprintf("failed to send password reset email to %s: %s", storedEmail, err.Error()))
-			}
-		}
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-	})
-}
-
-type PasswordResetRequest struct {
-	Email string `json:"email"`
-	Token string `json:"token"`
-}
-
-func ResetPassword(c *gin.Context) {
-	var req PasswordResetRequest
-	err := common.DecodeJson(c.Request.Body, &req)
-	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "无效的参数",
-		})
-		return
-	}
-	req.Email = model.NormalizeEmail(req.Email)
-	if req.Email == "" || req.Token == "" {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "无效的参数",
-		})
-		return
-	}
-	// 单次消费：校验通过的同一时刻就把码删掉，重放会失败
-	if !common.ConsumeCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "重置链接非法或已过期",
-		})
-		return
-	}
-	password := common.GenerateVerificationCode(12)
-	err = model.ResetUserPasswordByEmail(req.Email, password)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    password,
-	})
-	return
 }

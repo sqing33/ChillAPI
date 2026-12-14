@@ -119,7 +119,7 @@ func Distribute() func(c *gin.Context) {
 						return
 					}
 					if playgroundRequest.Group != "" {
-						if !service.GroupInUserUsableGroups(usingGroup, userRole, playgroundRequest.Group) && playgroundRequest.Group != usingGroup {
+						if !service.GroupInUserUsableGroupsForRole(usingGroup, userRole, playgroundRequest.Group) && playgroundRequest.Group != usingGroup {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
 							return
 						}
@@ -138,7 +138,7 @@ func Distribute() func(c *gin.Context) {
 					if affinitySatisfied {
 						if usingGroup == "auto" {
 							userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-							autoGroups := service.GetRequestAutoGroups(c, userGroup, userRole)
+							autoGroups := service.GetRequestAutoGroupsForRole(c, userGroup, userRole)
 							for _, g := range autoGroups {
 								if model.IsChannelEnabledForGroupModel(g, modelRequest.Model, preferred.Id) {
 									selectGroup = g
@@ -646,6 +646,12 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 	}
 
 	return &modelRequest, shouldSelectChannel, nil
+}
+
+// TokenModelLimitAllows 本地补丁：导出给 Responses WebSocket 链路复用同一套模型限制判定，
+// 与 HTTP 链路保持一致的放行规则。
+func TokenModelLimitAllows(limit map[string]bool, model string) bool {
+	return tokenModelLimitAllows(limit, model)
 }
 
 // tokenModelLimitAllows reports whether a token model-limit map authorizes

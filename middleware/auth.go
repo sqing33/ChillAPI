@@ -145,6 +145,22 @@ func GetSessionAuthIdentity(c *gin.Context) (service.AuthIdentity, bool) {
 	return identity, true
 }
 
+// GetStepUpIdentity 本地补丁：可以申请和消费安全验证凭证的身份——浏览器会话，
+// 或绑定到自身会话的访问令牌。没有会话的旧式访问令牌两者都不满足。
+func GetStepUpIdentity(c *gin.Context) (service.AuthIdentity, bool) {
+	if identity, ok := GetSessionAuthIdentity(c); ok {
+		return identity, true
+	}
+	identity, ok := GetAuthIdentity(c)
+	if !ok || identity.UserID <= 0 {
+		return service.AuthIdentity{}, false
+	}
+	if identity.SessionID == "" {
+		return service.AuthIdentity{}, false
+	}
+	return identity, true
+}
+
 func authenticateDashboardRequest(c *gin.Context) (*model.UserBase, service.AuthIdentity, bool, error) {
 	user, identity, credentialKind, err := classifyDashboardCredential(c)
 	if err != nil {
@@ -528,7 +544,7 @@ func TokenAuth() func(c *gin.Context) {
 				return
 			}
 			// check common.UserUsableGroups[userGroup]：受保护分组仅限本组用户使用
-			if _, ok := service.GetUserUsableGroups(userGroup, userCache.Role)[tokenGroup]; !ok {
+			if _, ok := service.GetUserUsableGroupsForRole(userGroup, userCache.Role)[tokenGroup]; !ok {
 				abortWithOpenAiMessage(c, http.StatusForbidden, fmt.Sprintf("无权访问 %s 分组", tokenGroup))
 				return
 			}

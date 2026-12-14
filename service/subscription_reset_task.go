@@ -32,7 +32,7 @@ func StartSubscriptionQuotaResetTask() {
 			return
 		}
 		gopool.Go(func() {
-			logger.LogInfo(context.Background(), fmt.Sprintf("subscription quota reset task started: tick=%s", subscriptionResetTickInterval))
+			logger.LogInfo(context.Background(), common.LogText("subscription quota reset task started: tick=%s", subscriptionResetTickInterval))
 			ticker := time.NewTicker(subscriptionResetTickInterval)
 			defer ticker.Stop()
 
@@ -56,7 +56,7 @@ func runSubscriptionQuotaResetOnce() {
 	for {
 		n, err := model.ExpireDueSubscriptions(subscriptionResetBatchSize)
 		if err != nil {
-			logger.LogWarn(ctx, fmt.Sprintf("subscription expire task failed: %v", err))
+			logger.LogWarn(ctx, common.LogText("subscription expire task failed: %v", err))
 			return
 		}
 		if n == 0 {
@@ -70,7 +70,7 @@ func runSubscriptionQuotaResetOnce() {
 	for {
 		n, err := model.ResetDueSubscriptions(subscriptionResetBatchSize)
 		if err != nil {
-			logger.LogWarn(ctx, fmt.Sprintf("subscription quota reset task failed: %v", err))
+			logger.LogWarn(ctx, common.LogText("subscription quota reset task failed: %v", err))
 			return
 		}
 		if n == 0 {
@@ -86,6 +86,7 @@ func runSubscriptionQuotaResetOnce() {
 		if _, err := model.CleanupSubscriptionPreConsumeRecords(7 * 24 * 3600); err == nil {
 			subscriptionCleanupLast.Store(time.Now().Unix())
 		}
+		// 本地补丁：顺带清理过期的工具安装令牌（上游无该功能）。
 		if n, err := model.CleanupExpiredToolInstallTokens(common.GetTimestamp()); err != nil {
 			logger.LogWarn(ctx, fmt.Sprintf("tool install token cleanup failed: %v", err))
 		} else if n > 0 {

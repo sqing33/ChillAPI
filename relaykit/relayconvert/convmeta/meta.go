@@ -42,6 +42,15 @@ type Meta interface {
 	// nil receiver may return a temporary initialized state.
 	EnsureClaudeConvertInfo() *ClaudeConvertInfo
 
+	// ResponsesToolState returns the Responses tool encoding recorded by the
+	// latest request conversion, or nil when none was recorded. Response
+	// converters read it to restore Responses-only tool call shapes.
+	ResponsesToolState() *ResponsesToolState
+	// SetResponsesToolState replaces that record; nil clears it. Request
+	// conversion calls it on every attempt so retries never inherit a record
+	// from another channel.
+	SetResponsesToolState(state *ResponsesToolState)
+
 	// GetSendResponseCount / IncrSendResponseCount expose the shared
 	// downstream-chunk counter (the host may also increment it).
 	GetSendResponseCount() int
@@ -53,14 +62,6 @@ type Meta interface {
 	// ConvOptions returns the request-scoped conversion options snapshot.
 	// Must never return nil.
 	ConvOptions() *Options
-
-	// ResponsesToolState returns the Responses tool encoding recorded by the
-	// request conversion, or nil when nothing was recorded.
-	ResponsesToolState() *ResponsesToolState
-	// SetResponsesToolState replaces that record; nil clears it. Request
-	// conversion records how Responses-only tool shapes were encoded for the
-	// upstream protocol, so the matching response can be restored.
-	SetResponsesToolState(state *ResponsesToolState)
 }
 
 // ClaudeConvertInfo carries mutable state for OpenAI chat → Claude Messages
@@ -90,20 +91,21 @@ type ClaudeStreamToolCall struct {
 	Started          bool
 }
 
-const (
-	LastMessageTypeNone     = "none"
-	LastMessageTypeText     = "text"
-	LastMessageTypeTools    = "tools"
-	LastMessageTypeThinking = "thinking"
-)
-
 // ResponsesToolState records how Responses-only tool definitions were encoded
 // for the upstream protocol, so the matching response can be restored.
 type ResponsesToolState struct {
+	// CustomToolNames lists Responses custom (freeform) tools that were sent
+	// upstream as function tools taking one string "input" argument. Function
+	// calls with these names are custom tool calls.
+	CustomToolNames map[string]struct{}
 	// Namespaces maps an upstream function name to the Responses tool
 	// namespace it was flattened from; see NamespacedToolName.
 	Namespaces map[string]string
 }
+
+// CustomToolInputArgument is the single function argument that carries a
+// Responses custom tool input through an upstream function call.
+const CustomToolInputArgument = "input"
 
 // DefaultResponsesToolNamespace is the namespace Codex declares its ordinary
 // tools in. OpenAI returns calls to its tools by bare name without a
@@ -120,6 +122,15 @@ func NamespacedToolName(namespace string, name string) string {
 	return namespace + "__" + name
 }
 
+// IsCustomTool reports whether name was encoded from a Responses custom tool.
+func (s *ResponsesToolState) IsCustomTool(name string) bool {
+	if s == nil {
+		return false
+	}
+	_, ok := s.CustomToolNames[name]
+	return ok
+}
+
 // ResponsesToolName restores the Responses namespace and tool name of an
 // upstream function name. Names that were not flattened from a namespace
 // return an empty namespace and the name unchanged.
@@ -133,6 +144,13 @@ func (s *ResponsesToolState) ResponsesToolName(upstreamName string) (string, str
 	}
 	return namespace, strings.TrimPrefix(upstreamName, namespace+"__")
 }
+
+const (
+	LastMessageTypeNone     = "none"
+	LastMessageTypeText     = "text"
+	LastMessageTypeTools    = "tools"
+	LastMessageTypeThinking = "thinking"
+)
 
 // Values is a plain-struct Meta implementation for tests and non-RelayInfo
 // hosts (the relaykit-native entry point).
@@ -148,11 +166,11 @@ type Values struct {
 	EstimatePromptTokens int
 
 	ClaudeConvertInfo *ClaudeConvertInfo
+	ResponsesTools    *ResponsesToolState
 	SendResponseCount int
 	ConversionChain   []types.RelayFormat
 
-	Options        *Options
-	ResponsesTools *ResponsesToolState
+	Options *Options
 }
 
 var _ Meta = (*Values)(nil)
@@ -230,6 +248,19 @@ func (v *Values) EnsureClaudeConvertInfo() *ClaudeConvertInfo {
 	return v.ClaudeConvertInfo
 }
 
+func (v *Values) ResponsesToolState() *ResponsesToolState {
+	if v == nil {
+		return nil
+	}
+	return v.ResponsesTools
+}
+
+func (v *Values) SetResponsesToolState(state *ResponsesToolState) {
+	if v != nil {
+		v.ResponsesTools = state
+	}
+}
+
 func (v *Values) GetSendResponseCount() int {
 	if v == nil {
 		return 0
@@ -263,20 +294,6 @@ func (v *Values) ConvOptions() *Options {
 	return v.Options
 }
 
-func (v *Values) ResponsesToolState() *ResponsesToolState {
-	if v == nil {
-		return nil
-	}
-	return v.ResponsesTools
-}
-
-func (v *Values) SetResponsesToolState(state *ResponsesToolState) {
-	if v == nil {
-		return
-	}
-	v.ResponsesTools = state
-}
-
 // UpstreamModelName / ChannelTypeOf are nil-safe accessors for optional Meta
 // values (converters are often called with a nil Meta in tests and compat
 // shims).
@@ -294,20 +311,20 @@ func ChannelTypeOf(m Meta) int {
 	return m.GetChannelType()
 }
 
-// ResponsesToolStateOf is a nil-safe reader for Meta.ResponsesToolState.
-func ResponsesToolStateOf(m Meta) *ResponsesToolState {
-	if m == nil {
-		return nil
-	}
-	return m.ResponsesToolState()
-}
-
 // OptionsOf returns m's conversion options, or empty defaults when m is nil.
 func OptionsOf(m Meta) *Options {
 	if m == nil {
 		return &Options{}
 	}
 	return m.ConvOptions()
+}
+
+// ResponsesToolStateOf is a nil-safe reader for Meta.ResponsesToolState.
+func ResponsesToolStateOf(m Meta) *ResponsesToolState {
+	if m == nil {
+		return nil
+	}
+	return m.ResponsesToolState()
 }
 
 // ReasoningStateOf is a nil-safe reader for Meta.ReasoningState.

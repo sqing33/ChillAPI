@@ -10,9 +10,6 @@ type Store interface {
 type Sample struct {
 	Model        string
 	Group        string
-	ChannelName  string
-	TokenId      int
-	TokenName    string
 	LatencyMs    int64
 	TtftMs       int64
 	HasTtft      bool
@@ -21,68 +18,47 @@ type Sample struct {
 	GenerationMs int64
 }
 
-const UnknownChannelName = "unknown"
-
 type QueryParams struct {
 	Model string
 	Group string
 	Hours int
+	// AllowedGroups restricts both the per-group results and the model summary;
+	// nil allows every group.
+	AllowedGroups []string
+}
+
+// Summary is the request-weighted aggregate over every bucket in the window.
+type Summary struct {
+	AvgLatencyMs int64   `json:"avg_latency_ms"`
+	SuccessRate  float64 `json:"success_rate"`
+	AvgTps       float64 `json:"avg_tps"`
 }
 
 type BucketPoint struct {
-	Ts             int64   `json:"ts"`
-	AvgTtftMs      int64   `json:"avg_ttft_ms"`
-	AvgLatencyMs   int64   `json:"avg_latency_ms"`
-	SuccessRate    float64 `json:"success_rate"`
-	AvgTps         float64 `json:"avg_tps"`
-	MaxConcurrency int     `json:"max_concurrency"`
-	AvgConcurrency float64 `json:"avg_concurrency"`
+	Ts           int64   `json:"ts"`
+	AvgTtftMs    int64   `json:"avg_ttft_ms"`
+	AvgLatencyMs int64   `json:"avg_latency_ms"`
+	SuccessRate  float64 `json:"success_rate"`
+	AvgTps       float64 `json:"avg_tps"`
 }
 
 type GroupResult struct {
-	Group          string        `json:"group"`
-	AvgTtftMs      int64         `json:"avg_ttft_ms"`
-	AvgLatencyMs   int64         `json:"avg_latency_ms"`
-	SuccessRate    float64       `json:"success_rate"`
-	AvgTps         float64       `json:"avg_tps"`
-	MaxConcurrency int           `json:"max_concurrency"`
-	AvgConcurrency float64       `json:"avg_concurrency"`
-	Series         []BucketPoint `json:"series"`
-}
-
-type ChannelResult struct {
-	Channel        string        `json:"channel"`
-	AvgTtftMs      int64         `json:"avg_ttft_ms"`
-	AvgLatencyMs   int64         `json:"avg_latency_ms"`
-	SuccessRate    float64       `json:"success_rate"`
-	AvgTps         float64       `json:"avg_tps"`
-	MaxConcurrency int           `json:"max_concurrency"`
-	AvgConcurrency float64       `json:"avg_concurrency"`
-	Series         []BucketPoint `json:"series"`
-}
-
-// TokenResult 是按令牌维度聚合的指标，与 ChannelResult 同构。
-type TokenResult struct {
-	TokenId   int    `json:"token_id"`
-	TokenName string `json:"token_name"`
-	// OwnerName 是令牌归属用户的用户名。管理员看全部用户的令牌时才有值，
-	// 用于区分「不同用户的同名令牌」；普通用户只看自己的令牌，此字段为空。
-	OwnerName      string        `json:"owner_name,omitempty"`
-	AvgTtftMs      int64         `json:"avg_ttft_ms"`
-	AvgLatencyMs   int64         `json:"avg_latency_ms"`
-	SuccessRate    float64       `json:"success_rate"`
-	AvgTps         float64       `json:"avg_tps"`
-	MaxConcurrency int           `json:"max_concurrency"`
-	AvgConcurrency float64       `json:"avg_concurrency"`
-	Series         []BucketPoint `json:"series"`
+	Group        string        `json:"group"`
+	AvgTtftMs    int64         `json:"avg_ttft_ms"`
+	AvgLatencyMs int64         `json:"avg_latency_ms"`
+	SuccessRate  float64       `json:"success_rate"`
+	AvgTps       float64       `json:"avg_tps"`
+	Series       []BucketPoint `json:"series"`
 }
 
 type QueryResult struct {
-	ModelName    string          `json:"model_name"`
-	SeriesSchema string          `json:"series_schema"`
-	Groups       []GroupResult   `json:"groups"`
-	Channels     []ChannelResult `json:"channels"`
-	Tokens       []TokenResult   `json:"tokens"`
+	ModelName    string        `json:"model_name"`
+	SeriesSchema string        `json:"series_schema"`
+	Summary      *Summary      `json:"summary"`
+	Series       []BucketPoint `json:"series"`
+	WindowStart  int64         `json:"window_start"`
+	WindowEnd    int64         `json:"window_end"`
+	Groups       []GroupResult `json:"groups"`
 }
 
 type SuccessRatePoint struct {
@@ -90,36 +66,29 @@ type SuccessRatePoint struct {
 	SuccessRate float64 `json:"success_rate"`
 }
 
-// ConcurrencyPoint 是并发采样序列上的一个点。
-type ConcurrencyPoint struct {
-	Ts             int64   `json:"ts"`
-	MaxConcurrency int     `json:"max_concurrency"`
-	AvgConcurrency float64 `json:"avg_concurrency"`
-}
-
 type ModelSummary struct {
-	ModelName               string             `json:"model_name"`
-	AvgLatencyMs            int64              `json:"avg_latency_ms"`
-	SuccessRate             float64            `json:"success_rate"`
-	AvgTps                  float64            `json:"avg_tps"`
-	RecentSuccessSeries     []SuccessRatePoint `json:"recent_success_series,omitempty"`
-	RecentConcurrencySeries []ConcurrencyPoint `json:"recent_concurrency_series,omitempty"`
-	MaxConcurrency          int                `json:"max_concurrency"`
-	AvgConcurrency          float64            `json:"avg_concurrency"`
-	RequestCount            int64              `json:"-"`
+	ModelName           string             `json:"model_name"`
+	AvgLatencyMs        int64              `json:"avg_latency_ms"`
+	SuccessRate         float64            `json:"success_rate"`
+	AvgTps              float64            `json:"avg_tps"`
+	RecentSuccessSeries []SuccessRatePoint `json:"recent_success_series,omitempty"`
+	RequestCount        int64              `json:"-"`
 }
 
 type SummaryAllResult struct {
-	Models []ModelSummary `json:"models"`
+	Summary     *Summary       `json:"summary"`
+	WindowStart int64          `json:"window_start"`
+	WindowEnd   int64          `json:"window_end"`
+	Models      []ModelSummary `json:"models"`
+	// RecentSuccessSeries contains up to 24 nonempty hours from the last 7 days,
+	// including requested models with no traffic in the summary window.
+	RecentSuccessSeries map[string][]SuccessRatePoint `json:"recent_success_series,omitempty"`
 }
 
 type bucketKey struct {
-	model     string
-	group     string
-	channel   string
-	tokenId   int
-	tokenName string
-	bucketTs  int64
+	model    string
+	group    string
+	bucketTs int64
 }
 
 type counters struct {

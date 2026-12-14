@@ -3,7 +3,6 @@ package service
 import (
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -185,154 +184,28 @@ func TestSharedType61IdentityFilterContainsAllCandidateKeys(t *testing.T) {
 	assert.Empty(t, filters[0].TaskPluginChannelTypes)
 }
 
-func TestAdvanceAfterFailureSpendsSameChannelBudgetFirst(t *testing.T) {
-	policy := RetryPolicy{PriorityRetries: 1, SameChannelRetries: 3}
-	param := &RetryParam{}
-
-	// Three in-place retries, all pinned to the channel that just failed.
-	for spent := 1; spent <= 3; spent++ {
-		require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: time.Millisecond, ChannelId: 30}, policy))
-		assert.Equal(t, spent, param.SameChannelRetry)
-		assert.Equal(t, 30, param.LockedChannelId)
-		assert.Equal(t, 0, param.GetRetry(), "same-channel retries must not drop a priority tier")
+func TestSharedNativeRouteIdentityFilterContainsAllCandidateKeys(t *testing.T) {
+	registry := jsplugin.NewRegistry()
+	for _, key := range []string{"route-alpha", "route-beta"} {
+		_, err := registry.Register(fmt.Sprintf(`
+export const meta = {apiVersion: 1, key: %q, name: %q, version: "1.0.0", author: {name: "Test"}, models: ["task-model"], fetchMode: "per_task",
+	routes: [{method: "POST", path: "/probe/v1/jobs", type: "submit", decode: "decode", render: "render"}]};
+export const native = {decode() { return {}; }, render() { return {}; }};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {}; }
+`, key, key), jsplugin.Options{})
+		require.NoError(t, err)
 	}
-
-	// Budget exhausted: drop one tier and clear the pin.
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: time.Millisecond, ChannelId: 30}, policy))
-	assert.Equal(t, 1, param.GetRetry())
-	assert.Zero(t, param.SameChannelRetry)
-	assert.Zero(t, param.LockedChannelId)
-}
-
-func TestAdvanceAfterFailureRetriesSameChannelWithNoPriorityBudget(t *testing.T) {
-	// RetryTimes=0 must not disable same-channel retries: the two budgets are
-	// independent, which is the reason ChannelRetryTimes exists.
-	policy := RetryPolicy{PriorityRetries: 0, SameChannelRetries: 3}
-	param := &RetryParam{}
-
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{ChannelId: 7}, policy))
-	assert.Equal(t, 7, param.LockedChannelId)
-	assert.Equal(t, 0, param.GetRetry())
-
-	param.AdvanceAfterFailure(RetryAttemptOutcome{ChannelId: 7}, policy)
-	param.AdvanceAfterFailure(RetryAttemptOutcome{ChannelId: 7}, policy)
-	assert.False(t, param.AdvanceAfterFailure(RetryAttemptOutcome{ChannelId: 7}, policy), "no priority budget left after the same-channel budget is spent")
-}
-
-func TestAdvanceAfterFailureStopsAfterConsecutiveSlowFailures(t *testing.T) {
-	policy := RetryPolicy{
-		PriorityRetries:    1,
-		SameChannelRetries: 3,
-		SlowFailThreshold:  120 * time.Second,
-		SlowFailCount:      2,
-	}
-	param := &RetryParam{}
-
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 121 * time.Second, ChannelId: 30}, policy))
-	assert.Equal(t, 1, param.ConsecutiveSlowFailures)
-	assert.Equal(t, 1, param.SameChannelRetry)
-
-	// Second slow failure exhausts the same-channel budget early, so the next
-	// attempt jumps to the next priority tier instead of waiting out 3 retries.
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 121 * time.Second, ChannelId: 30}, policy))
-	assert.Equal(t, 1, param.GetRetry(), "slow failures drop the tier without spending the full budget")
-	assert.Zero(t, param.LockedChannelId)
-}
-
-func TestAdvanceAfterFailureResetsSlowFailureStreakOnFastAttempt(t *testing.T) {
-	policy := RetryPolicy{
-		PriorityRetries:    2,
-		SameChannelRetries: 3,
-		SlowFailThreshold:  120 * time.Second,
-		SlowFailCount:      2,
-	}
-	param := &RetryParam{}
-
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 121 * time.Second, ChannelId: 30}, policy))
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 2 * time.Second, ChannelId: 30}, policy))
-	assert.Zero(t, param.ConsecutiveSlowFailures, "a fast failure breaks the streak")
-	assert.Equal(t, 2, param.SameChannelRetry)
-	assert.Equal(t, 0, param.GetRetry(), "streak reset keeps the normal same-channel budget")
-}
-
-func TestAdvanceAfterFailureIgnoresSlowFailuresWhenDisabled(t *testing.T) {
-	for _, policy := range []RetryPolicy{
-		{PriorityRetries: 1, SameChannelRetries: 3},                                 // threshold unset
-		{PriorityRetries: 1, SameChannelRetries: 3, SlowFailThreshold: time.Minute}, // count unset
-	} {
-		param := &RetryParam{}
-		require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: time.Hour, ChannelId: 30}, policy))
-		assert.Zero(t, param.ConsecutiveSlowFailures)
-		assert.Equal(t, 1, param.SameChannelRetry)
-	}
-}
-
-func TestRetryPolicyMaxAttemptsMultipliesBothBudgets(t *testing.T) {
-	assert.Equal(t, 4, RetryPolicy{PriorityRetries: 0, SameChannelRetries: 3}.MaxAttempts())
-	assert.Equal(t, 8, RetryPolicy{PriorityRetries: 1, SameChannelRetries: 3}.MaxAttempts())
-	assert.Equal(t, 1, RetryPolicy{}.MaxAttempts(), "no budget still leaves the first attempt")
-}
-
-func TestAdvanceAfterFailureClearsSlowStreakAcrossTierDrop(t *testing.T) {
-	// A slowdown seen on one channel must not shorten the next channel's budget.
-	policy := RetryPolicy{
-		PriorityRetries:    1,
-		SameChannelRetries: 3,
-		SlowFailThreshold:  120 * time.Second,
-		SlowFailCount:      2,
-	}
-	param := &RetryParam{}
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 121 * time.Second, ChannelId: 30}, policy))
-	// Budget exhausted by the slow rule: this failure drops the tier.
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 121 * time.Second, ChannelId: 30}, policy))
-	require.Equal(t, 1, param.GetRetry())
-	assert.Zero(t, param.ConsecutiveSlowFailures, "a tier drop starts a clean streak for the new channel")
-
-	// The next channel gets its full in-place budget even after a slow failure.
-	require.True(t, param.AdvanceAfterFailure(RetryAttemptOutcome{Elapsed: 121 * time.Second, ChannelId: 41}, policy))
-	assert.Equal(t, 41, param.LockedChannelId)
-	assert.Equal(t, 1, param.SameChannelRetry)
-}
-
-func TestExhaustedChannelIdsUsesPerChannelTotals(t *testing.T) {
-	param := &RetryParam{}
-	for range 4 {
-		param.RecordChannelAttempt(36)
-	}
-	param.RecordChannelAttempt(37)
-
-	exhausted := param.ExhaustedChannelIds(4)
-	assert.Contains(t, exhausted, 36)
-	assert.NotContains(t, exhausted, 37)
-	assert.Equal(t, 4, param.ChannelAttemptCount(36))
-}
-
-func TestExhaustedChannelIdsDisabledWithoutPerChannelCap(t *testing.T) {
-	param := &RetryParam{}
-	for range 10 {
-		param.RecordChannelAttempt(36)
-	}
-	assert.Nil(t, param.ExhaustedChannelIds(0))
-}
-
-func TestRetryBudgetStopsSingleChannelFromSpinning(t *testing.T) {
-	// A model served by exactly one channel must not spend the whole
-	// (tiers+1)*(retries+1) allowance on it: the per-channel total caps it, so
-	// the loop stops instead of issuing 16 identical attempts.
-	policy := RetryPolicy{PriorityRetries: 3, SameChannelRetries: 3}
-	param := &RetryParam{MaxAttemptsPerChannel: policy.SameChannelRetries + 1}
-
-	attempts := 0
-	for attempt := 1; attempt <= policy.MaxAttempts(); attempt++ {
-		exhausted := param.ExhaustedChannelIds(param.MaxAttemptsPerChannel)
-		if _, skip := exhausted[36]; skip {
-			break
-		}
-		param.RecordChannelAttempt(36)
-		attempts++
-		if !param.AdvanceAfterFailure(RetryAttemptOutcome{ChannelId: 36}, policy) {
-			break
-		}
-	}
-	assert.Equal(t, 4, attempts, "one channel gets the first attempt plus ChannelRetryTimes retries")
+	generation := registry.Generation()
+	candidates := generation.LookupDeclaredRoutes("POST", "/probe/v1/jobs")
+	require.Len(t, candidates, 2)
+	c, _ := gin.CreateTestContext(nil)
+	c.Set(jsplugin.ContextKeyPinnedRoute, jsplugin.PinnedRoute{Generation: generation, Plugin: candidates[0].Plugin, Route: candidates[0].Route, Candidates: candidates})
+	AppendTaskPluginIdentityFilter(c, "route-alpha")
+	filters := GetChannelConstraints(c).Filters
+	require.Len(t, filters, 1)
+	assert.Equal(t, "route-alpha", filters[0].TaskPluginKey)
+	assert.Equal(t, []string{"route-alpha", "route-beta"}, filters[0].TaskPluginKeys)
 }

@@ -170,7 +170,7 @@ func TestUpdateUserAccessTokenOnlyUpdatesAccessToken(t *testing.T) {
 		"display_name": "concurrent-update",
 	}).Error)
 
-	require.NoError(t, UpdateUserAccessToken(user.Id, "rotated-token"))
+	require.NoError(t, UpdateLegacyUserAccessToken(user.Id, "rotated-token"))
 
 	var got User
 	require.NoError(t, DB.First(&got, user.Id).Error)
@@ -194,7 +194,7 @@ func TestUpdateUserAccessTokenRejectsSoftDeletedUser(t *testing.T) {
 	require.NoError(t, DB.Create(&user).Error)
 	require.NoError(t, DB.Delete(&user).Error)
 
-	err := UpdateUserAccessToken(user.Id, "orphaned-token")
+	err := UpdateLegacyUserAccessToken(user.Id, "orphaned-token")
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 
 	var got User

@@ -85,10 +85,10 @@ var channelReadOnlyFields = map[string]struct{}{
 	"created_time":         {},
 	"test_time":            {},
 	"response_time":        {},
-	"current_concurrency":  {},
 	"balance":              {},
 	"balance_updated_time": {},
 	"used_quota":           {},
+	"balance_detail":       {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -110,6 +110,9 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	if _, ok := requestData["used_quota"]; ok {
 		channel.UsedQuota = 0
 	}
+	if _, ok := requestData["balance_detail"]; ok {
+		channel.BalanceDetail = nil
+	}
 }
 
 // channelNonSensitiveFields lists routing / server-managed channel
@@ -119,21 +122,19 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 // to the fail-closed branch and is treated as sensitive. The
 // TestChannelFieldsAreClassified guard test enforces this.
 var channelNonSensitiveFields = map[string]struct{}{
-	"id":                   {},
-	"test_model":           {},
-	"name":                 {},
-	"weight":               {},
-	"models":               {},
-	"group":                {},
-	"model_mapping":        {},
-	"status_code_mapping":  {},
-	"priority":             {},
-	"auto_ban":             {},
-	"auto_test":            {},
-	"other_info":           {},
-	"tag":                  {},
-	"remark":               {},
-	"channel_info":         {},
-	"multi_key_mode":       {},
-	"is_multi_key_request": {}, // 单→多密钥升级标记；仅多行密钥时生效，不含凭据
+	"id":                  {},
+	"test_model":          {},
+	"name":                {},
+	"weight":              {},
+	"models":              {},
+	"group":               {},
+	"model_mapping":       {},
+	"status_code_mapping": {},
+	"priority":            {},
+	"auto_ban":            {},
+	"other_info":          {},
+	"tag":                 {},
+	"remark":              {},
+	"channel_info":        {},
+	"multi_key_mode":      {},
 }

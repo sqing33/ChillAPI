@@ -3,6 +3,7 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -1526,5 +1528,244 @@ func PrepareTaskPluginSubmit() gin.HandlerFunc {
 			modelName,
 		)
 		c.Next()
+	}
+}
+func RefreshTaskPluginRequest(c *gin.Context) *dto.TaskError {
+	c.Set(pluginruntime.ContextKeyRequestRefreshed, true)
+	if value, exists := c.Get(pluginruntime.ContextKeyRouteRequest); exists {
+		previous, _ := value.(pluginruntime.RouteRequestContext)
+		requestContext, err := buildTaskPluginRouteRequest(c)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		requestContext.Params, requestContext.RequestBody = previous.Params, previous.RequestBody
+		if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
+			pinned, _ := pinnedValue.(pluginruntime.PinnedEndpoint)
+			pinTaskPluginFormModel(requestContext, pinned.Model)
+			if protocolValue, exists := c.Get(pluginruntime.ContextKeyProtocolRequest); exists {
+				if protocolContext, ok := protocolValue.(pluginruntime.ProtocolRequestContext); ok {
+					protocolContext.RouteRequestContext = requestContext
+					c.Set(pluginruntime.ContextKeyProtocolRequest, protocolContext)
+				}
+			}
+		}
+		c.Set(pluginruntime.ContextKeyRouteRequest, requestContext)
+		return nil
+	}
+	value, _ := c.Get("task_request")
+	if _, entry := value.(map[string]any); !entry {
+		return nil
+	}
+	var requestBody map[string]any
+	if err := common.UnmarshalBodyReusable(c, &requestBody); err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", invalidRequestStatus(err))
+	}
+	c.Set("task_request", requestBody)
+	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedPlugin); exists {
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedPlugin); ok && pinned.Plugin != nil && pinned.Plugin.Meta.PreservesJSONOrder() {
+			storage, err := common.GetBodyStorage(c)
+			var raw []byte
+			if err == nil {
+				raw, err = storage.Bytes()
+			}
+			if err != nil {
+				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+			}
+			c.Set(pluginruntime.ContextKeyRequestBodyText, json.RawMessage(raw))
+		}
+	}
+	return nil
+}
+func pinTaskPluginFormModel(requestContext pluginruntime.RouteRequestContext, model string) {
+	if body, ok := requestContext.Body.(map[string]any); ok {
+		if fields, ok := body["fields"].(map[string][]string); ok {
+			if values := fields["model"]; len(values) > 0 && values[0] != model {
+				fields["model"][0] = model
+			}
+		}
+	}
+}
+
+// nativeReplyHeaders are the headers a reply wrapper may set: a redirect
+// target and a retry hint.
+var nativeReplyHeaders = []string{"Location", "Retry-After"}
+
+func WriteNativeReply(c *gin.Context, status int, value any) error {
+	wrapper, ok := value.(map[string]any)
+	if !ok {
+		c.JSON(status, value)
+		return nil
+	}
+	rawStatus, isWrapper := wrapper["__status"]
+	if !isWrapper {
+		c.JSON(status, value)
+		return nil
+	}
+	status = 0
+	switch typed := rawStatus.(type) {
+	case int64:
+		status = int(typed)
+	case int:
+		status = typed
+	case float64:
+		if typed == float64(int(typed)) {
+			status = int(typed)
+		}
+	}
+	if status < 200 || status > 599 {
+		return fmt.Errorf("reply wrapper __status must be an integer from 200 to 599")
+	}
+	headers := map[string]string{}
+	for key, member := range wrapper {
+		switch key {
+		case "__status", "__body":
+		case "__headers":
+			values, ok := member.(map[string]any)
+			if !ok {
+				return fmt.Errorf("reply wrapper __headers must be an object")
+			}
+			for name, headerValue := range values {
+				canonical := http.CanonicalHeaderKey(name)
+				text, isString := headerValue.(string)
+				if !slices.Contains(nativeReplyHeaders, canonical) || !isString {
+					return fmt.Errorf("reply wrapper may set only string Location and Retry-After headers")
+				}
+				headers[canonical] = text
+			}
+		default:
+			return fmt.Errorf("reply wrapper has unknown member %q", key)
+		}
+	}
+	for name, headerValue := range headers {
+		c.Header(name, headerValue)
+	}
+	if body, hasBody := wrapper["__body"]; hasBody {
+		c.JSON(status, body)
+		return nil
+	}
+	c.Status(status)
+	c.Writer.WriteHeaderNow()
+	return nil
+}
+func NativeRouteCredential(pluginKeys ...string) gin.HandlerFunc {
+	viduToken := slices.Contains(pluginKeys, "vidu")
+	googleKey := slices.Contains(pluginKeys, "google")
+	return func(c *gin.Context) {
+		header := c.Request.Header
+		if viduToken {
+			if scheme, token, found := strings.Cut(header.Get("Authorization"), " "); found && strings.EqualFold(scheme, "Token") {
+				header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
+			}
+		}
+		if googleKey {
+			queryKey, removed := "", false
+			kept := make([]string, 0)
+			for part := range strings.SplitSeq(c.Request.URL.RawQuery, "&") {
+				rawName, rawValue, _ := strings.Cut(part, "=")
+				if name, err := url.QueryUnescape(rawName); err != nil || name != "key" {
+					kept = append(kept, part)
+					continue
+				}
+				removed = true
+				if value, err := url.QueryUnescape(rawValue); err == nil && queryKey == "" {
+					queryKey = value
+				}
+			}
+			if removed {
+				c.Request.URL.RawQuery = strings.Join(kept, "&")
+				c.Request.RequestURI = c.Request.URL.RequestURI()
+			}
+			headerKey := header.Get("X-Goog-Api-Key")
+			header.Del("X-Goog-Api-Key")
+			if header.Get("Authorization") == "" {
+				if headerKey != "" {
+					header.Set("Authorization", "Bearer "+headerKey)
+				} else if queryKey != "" {
+					header.Set("Authorization", "Bearer "+queryKey)
+				}
+			}
+		}
+		c.Next()
+	}
+}
+
+func NativeReadCredential(authHeader string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+		header := c.Request.Header
+		keys := header.Values("Api-Key")
+		header.Del("Api-Key")
+		auth := header.Values("Authorization")
+		if len(keys) == 1 && authHeader == "api-key" && len(auth) == 0 {
+			header.Set("Authorization", "Bearer "+strings.TrimSpace(keys[0]))
+		} else if len(keys) != 0 || len(auth) != 1 {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			return
+		}
+		scheme, token, ok := strings.Cut(header.Get("Authorization"), " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || strings.ContainsAny(token, " ,\t") ||
+			c.Request.URL.Query().Has("key") {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			return
+		}
+		// Do not let TokenAuth infer an alternative credential from a
+		// vendor-like URL or a WebSocket subprotocol.
+		for _, name := range []string{"X-Api-Key", "X-Goog-Api-Key", "Mj-Api-Secret", "Sec-Websocket-Protocol"} {
+			header.Del(name)
+		}
+		header.Set("Authorization", "Bearer "+token)
+		c.Next()
+	}
+}
+
+func RouteTaskPluginEndpoint() gin.HandlerFunc {
+	pinEndpoint := PinTaskPluginEndpoint()
+	return func(c *gin.Context) {
+		generation := pluginruntime.DefaultRegistry.Generation()
+		request, err := getModelFromRequest(c)
+		if err != nil || generation == nil {
+			pinEndpoint(c)
+			return
+		}
+		endpoint, found := lookupTaskPluginEndpoint(generation, c.Request.Method, c.Request.URL.Path, request.Model)
+		if !found {
+			c.Set(contextKeyTaskPluginEndpointModel, *request)
+			c.Next()
+			return
+		}
+
+		filter := dto.ChannelFilter{Kind: dto.FilterTaskPluginEndpoint, RequestPath: c.Request.URL.Path}
+		for _, candidate := range endpoint.Candidates {
+			filter.TaskPluginKeys = append(filter.TaskPluginKeys, candidate.Plugin.Meta.Key)
+			filter.TaskPluginChannelTypes = append(filter.TaskPluginChannelTypes, candidate.Plugin.Meta.ChannelTypes...)
+		}
+		constraints := service.GetChannelConstraints(c)
+		filterIndex := len(constraints.Filters)
+		constraints.AddFilter(filter)
+		constraints.AddFilter(dto.ChannelFilter{Kind: dto.FilterRequestPath, RequestPath: c.Request.URL.Path})
+		group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+		channel, _, selectErr := service.SelectChannelForRequest(c, request.Model, &service.RetryParam{
+			Ctx: c, ModelName: request.Model, TokenGroup: group,
+			RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0),
+		})
+		c.Set(contextKeyTaskPluginEndpointSelection, taskPluginEndpointSelection{
+			Generation: generation, Channel: channel, Model: request.Model,
+		})
+		if selectErr != nil {
+			// Keep the existing plugin diagnostics and canonical-model lookup
+			// when selection cannot resolve the client's original spelling.
+			pinEndpoint(c)
+			return
+		}
+		filter.Kind = dto.FilterTaskPluginIdentity
+		filter.TaskPluginKey = endpoint.Plugin.Meta.Key
+		if pluginChannel, _ := model.ChannelSatisfiesFilters(channel, request.Model, []dto.ChannelFilter{filter}); !pluginChannel {
+			constraints.Filters[filterIndex].TaskPluginRelayOnly = true
+			c.Set(pluginruntime.ContextKeyRelayEndpoint, endpoint)
+			c.Set(contextKeyTaskPluginEndpointModel, *request)
+			c.Next()
+			return
+		}
+		pinEndpoint(c)
 	}
 }

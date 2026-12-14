@@ -56,8 +56,8 @@ func VerifyCodeWithKey(key string, code string, purpose string) bool {
 	return subtle.ConstantTimeCompare([]byte(code), []byte(value.code)) == 1
 }
 
-// ConsumeCodeWithKey 在一次加锁内校验并立即删除验证码，保证同一个码只能兑换一次，
-// 并发请求无法重放。
+// ConsumeCodeWithKey atomically verifies and removes a single-use code so
+// concurrent requests cannot replay the same token.
 func ConsumeCodeWithKey(key string, code string, purpose string) bool {
 	verificationMutex.Lock()
 	defer verificationMutex.Unlock()
