@@ -114,7 +114,12 @@ export const CHANNEL_OPTIONS = [
   { value: 23, color: 'teal', label: '腾讯混元' },
   { value: 31, color: 'green', label: '零一万物' },
   { value: 35, color: 'green', label: 'MiniMax' },
-  { value: 61, color: 'green', label: 'MiniMax 海螺' },
+  { value: 58, color: 'grey', label: '高级自定义' },
+  { value: 59, color: 'blue', label: 'Sub2API' },
+  { value: 60, color: 'blue', label: 'New API' },
+  { value: 61, color: 'green', label: '任务插件' },
+  { value: 62, color: 'teal', label: 'vLLM' },
+  { value: 63, color: 'teal', label: 'SGLang' },
   { value: 37, color: 'teal', label: 'Dify' },
   { value: 38, color: 'blue', label: 'Jina' },
   { value: 40, color: 'purple', label: 'SiliconCloud' },
@@ -194,7 +199,8 @@ export const CHANNEL_OPTIONS = [
 
 // Channel types that support upstream model list fetching in UI.
 export const MODEL_FETCHABLE_CHANNEL_TYPES = new Set([
-  1, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43,
+  1, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43, 35, 45,
+  57, 58, 59, 60, 62, 63,
 ]);
 
 export const MODEL_TABLE_PAGE_SIZE = 10;

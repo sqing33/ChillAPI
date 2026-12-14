@@ -143,7 +143,8 @@ const DEPRECATED_DOUBAO_CODING_PLAN_BASE_URL = 'doubao-coding-plan';
 
 // 支持并且已适配通过接口获取模型列表的渠道类型
 const MODEL_FETCHABLE_TYPES = new Set([
-  1, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43,
+  1, 4, 14, 34, 17, 26, 27, 24, 47, 25, 20, 23, 31, 40, 42, 48, 43, 35, 45,
+  57, 58, 59, 60, 62, 63,
 ]);
 
 // 密钥输入提示（按渠道类型）
@@ -168,6 +169,13 @@ function type2secretPrompt(type) {
       return '按照如下格式输入: AccessKey|SecretAccessKey';
     case 57:
       return '请输入 JSON 格式的 OAuth 凭据（必须包含 access_token 和 account_id）';
+    case 59:
+    case 60:
+      return '请输入渠道对应的鉴权密钥';
+    case 62:
+      return '请输入 vLLM API Key，未开启鉴权时填写 EMPTY';
+    case 63:
+      return '请输入 SGLang API Key，未开启鉴权时填写 EMPTY';
     default:
       return '请输入渠道对应的鉴权密钥';
   }
@@ -264,6 +272,8 @@ const EditChannelModal = (props) => {
     system_prompt_override: false,
     // 仅类型 61（任务插件渠道）：存入 setting.task_plugin_key
     task_plugin_key: '',
+    // 仅类型 58（高级自定义）：存入 setting.advanced_custom
+    advanced_custom: '',
     settings: '',
     quota_query_preset_id: '',
     quota_query_credential_mode: '',
@@ -1009,6 +1019,9 @@ const EditChannelModal = (props) => {
           data.system_prompt_override =
             parsedSettings.system_prompt_override || false;
           data.task_plugin_key = parsedSettings.task_plugin_key || '';
+          data.advanced_custom = parsedSettings.advanced_custom
+            ? JSON.stringify(parsedSettings.advanced_custom, null, 2)
+            : '';
         } catch (error) {
           console.error('解析渠道设置失败:', error);
           data.force_format = false;
@@ -1021,6 +1034,7 @@ const EditChannelModal = (props) => {
           data.system_prompt = '';
           data.system_prompt_override = false;
           data.task_plugin_key = '';
+          data.advanced_custom = '';
         }
       } else {
         data.force_format = false;
@@ -1033,6 +1047,7 @@ const EditChannelModal = (props) => {
         data.system_prompt = '';
         data.system_prompt_override = false;
         data.task_plugin_key = '';
+        data.advanced_custom = '';
       }
 
       if (data.settings) {
@@ -2058,6 +2073,31 @@ const EditChannelModal = (props) => {
       }
       channelExtraSettings.task_plugin_key = taskPluginKey;
     }
+    if (localInputs.type === 58) {
+      const rawAdvanced = (localInputs.advanced_custom || '').trim();
+      if (rawAdvanced) {
+        let parsedAdvanced;
+        try {
+          parsedAdvanced = JSON.parse(rawAdvanced);
+        } catch (error) {
+          showError(t('高级自定义配置不是合法的 JSON'));
+          return;
+        }
+        if (
+          !parsedAdvanced ||
+          typeof parsedAdvanced !== 'object' ||
+          Array.isArray(parsedAdvanced)
+        ) {
+          showError(t('高级自定义配置必须是 JSON 对象'));
+          return;
+        }
+        channelExtraSettings.advanced_custom = parsedAdvanced;
+      } else {
+        delete channelExtraSettings.advanced_custom;
+      }
+    } else {
+      delete channelExtraSettings.advanced_custom;
+    }
     localInputs.setting = JSON.stringify(channelExtraSettings);
 
     // 处理 settings 字段（包括企业账户设置和字段透传控制）
@@ -2210,6 +2250,7 @@ const EditChannelModal = (props) => {
     delete localInputs.system_prompt;
     delete localInputs.system_prompt_override;
     delete localInputs.task_plugin_key;
+    delete localInputs.advanced_custom;
     delete localInputs.is_enterprise_account;
     // 顶层的 vertex_key_type 不应发送给后端
     delete localInputs.vertex_key_type;
@@ -3557,6 +3598,26 @@ const EditChannelModal = (props) => {
                               : t('该渠道的请求交由所选任务插件处理')
                           }
                         />
+                      )}
+
+                      {inputs.type === 58 && (
+                        <div className='mb-4'>
+                          <Form.TextArea
+                            field='advanced_custom'
+                            label={t('高级自定义配置（JSON）')}
+                            placeholder={t(
+                              '{"routes":[{"incoming_path":"/v1/chat/completions","upstream_path":"/v1/chat/completions"}]}',
+                            )}
+                            rows={8}
+                            autosize
+                            extraText={t(
+                              '配置自定义路由、鉴权、协议转换、模型列表与余额查询，保存前会校验 JSON 格式。',
+                            )}
+                            onChange={(value) =>
+                              handleInputChange('advanced_custom', value)
+                            }
+                          />
+                        </div>
                       )}
 
                       {inputs.type === 57 && (
