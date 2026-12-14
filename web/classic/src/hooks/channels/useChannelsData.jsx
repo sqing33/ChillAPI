@@ -153,6 +153,8 @@ export const useChannelsData = () => {
   const [showCopyModal, setShowCopyModal] = useState(false);
   const [copyingChannel, setCopyingChannel] = useState(null);
   const [copyChannelLoading, setCopyChannelLoading] = useState(false);
+  const [showInferenceModal, setShowInferenceModal] = useState(false);
+  const [inferenceChannel, setInferenceChannel] = useState(null);
   const [showEditTag, setShowEditTag] = useState(false);
   const [editingTag, setEditingTag] = useState('');
   const [selectedChannels, setSelectedChannels] = useState([]);
@@ -782,6 +784,16 @@ export const useChannelsData = () => {
     } catch (error) {
       showError(error.message);
     }
+  };
+
+  const openInferenceStatus = (record) => {
+    setInferenceChannel(record);
+    setShowInferenceModal(true);
+  };
+
+  const closeInferenceStatus = () => {
+    setShowInferenceModal(false);
+    setInferenceChannel(null);
   };
 
   // Copy channel
@@ -1489,6 +1501,10 @@ export const useChannelsData = () => {
     copyChannelLoading,
     openCopyChannel,
     closeCopyChannel,
+    showInferenceModal,
+    inferenceChannel,
+    openInferenceStatus,
+    closeInferenceStatus,
     updateChannelProperty,
     submitTagEdit,
     closeEdit,

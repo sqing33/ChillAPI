@@ -323,6 +323,7 @@ export const getChannelsColumns = ({
   setEditingTag,
   copySelectedChannel,
   openCopyChannel,
+  openInferenceStatus,
   refresh,
   activePage,
   channels,
@@ -761,6 +762,19 @@ export const getChannelsColumns = ({
               },
             },
           ];
+
+          if (
+            (Number(record.type) === 62 || Number(record.type) === 63) &&
+            openInferenceStatus
+          ) {
+            moreMenuItems.push({
+              node: 'item',
+              name:
+                Number(record.type) === 63 ? t('SGLang 状态') : t('vLLM 状态'),
+              type: 'tertiary',
+              onClick: () => openInferenceStatus(record),
+            });
+          }
 
           if (upstreamUpdateMeta.supported) {
             moreMenuItems.push({

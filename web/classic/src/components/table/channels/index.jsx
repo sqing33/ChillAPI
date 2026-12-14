@@ -35,6 +35,7 @@ import EditTagModal from './modals/EditTagModal';
 import MultiKeyManageModal from './modals/MultiKeyManageModal';
 import ChannelUpstreamUpdateModal from './modals/ChannelUpstreamUpdateModal';
 import CopyChannelModal from './modals/CopyChannelModal';
+import InferenceStatusModal from './modals/InferenceStatusModal';
 import { createCardProPagination } from '../../../helpers/utils';
 
 const ChannelsPage = () => {
@@ -68,6 +69,11 @@ const ChannelsPage = () => {
         onCancel={() => channelsData.setShowMultiKeyManageModal(false)}
         channel={channelsData.currentMultiKeyChannel}
         onRefresh={channelsData.refresh}
+      />
+      <InferenceStatusModal
+        visible={channelsData.showInferenceModal}
+        channel={channelsData.inferenceChannel}
+        onCancel={channelsData.closeInferenceStatus}
       />
       <CopyChannelModal
         visible={channelsData.showCopyModal}
