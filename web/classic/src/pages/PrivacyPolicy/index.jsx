@@ -19,13 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import DocumentRenderer from '../../components/common/DocumentRenderer';
+import RichDocumentRenderer from '../../components/common/DocumentRenderer/RichDocumentRenderer';
 
 const PrivacyPolicy = () => {
   const { t } = useTranslation();
 
   return (
-    <DocumentRenderer
+    <RichDocumentRenderer
       apiEndpoint='/api/privacy-policy'
       title={t('隐私政策')}
       cacheKey='privacy_policy'

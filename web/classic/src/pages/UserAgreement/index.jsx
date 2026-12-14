@@ -19,13 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import DocumentRenderer from '../../components/common/DocumentRenderer';
+import RichDocumentRenderer from '../../components/common/DocumentRenderer/RichDocumentRenderer';
 
 const UserAgreement = () => {
   const { t } = useTranslation();
 
   return (
-    <DocumentRenderer
+    <RichDocumentRenderer
       apiEndpoint='/api/user-agreement'
       title={t('用户协议')}
       cacheKey='user_agreement'

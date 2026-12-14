@@ -19,13 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useEffect, useState } from 'react';
 import { API, showError } from '../../helpers';
-import { marked } from 'marked';
 import { Empty } from '@douyinfe/semi-ui';
 import {
   IllustrationConstruction,
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import { useTranslation } from 'react-i18next';
+import RichContent, {
+  isHttpUrl,
+  isLikelyHtml,
+} from '../../components/common/RichContent';
 
 const About = () => {
   const { t } = useTranslation();
@@ -35,24 +38,28 @@ const About = () => {
 
   const displayAbout = async () => {
     setAbout(localStorage.getItem('about') || '');
-    const res = await API.get('/api/about');
-    const { success, message, data } = res.data;
-    if (success) {
-      let aboutContent = data;
-      if (!data.startsWith('https://')) {
-        aboutContent = marked.parse(data);
+    try {
+      const res = await API.get('/api/about');
+      const { success, message, data } = res.data;
+      if (success) {
+        const rawContent = typeof data === 'string' ? data : '';
+        setAbout(rawContent);
+        localStorage.setItem('about', rawContent);
+      } else {
+        showError(message);
+        setAbout(t('加载关于内容失败...'));
       }
-      setAbout(aboutContent);
-      localStorage.setItem('about', aboutContent);
-    } else {
-      showError(message);
+    } catch (error) {
+      showError(error?.message || t('加载关于内容失败...'));
       setAbout(t('加载关于内容失败...'));
+    } finally {
+      setAboutLoaded(true);
     }
-    setAboutLoaded(true);
   };
 
   useEffect(() => {
     displayAbout().then();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const emptyStyle = {
@@ -88,7 +95,7 @@ const About = () => {
           className='!text-semi-color-primary'
         >
           QuantumNous
-        </a>{' '}
+        </a>
         {t('| 基于')}{' '}
         <a
           href='https://github.com/songquanpeng/one-api/releases/tag/v0.5.4'
@@ -97,7 +104,7 @@ const About = () => {
           className='!text-semi-color-primary'
         >
           One API v0.5.4
-        </a>{' '}
+        </a>
         © 2023{' '}
         <a
           href='https://github.com/songquanpeng'
@@ -132,9 +139,13 @@ const About = () => {
     </div>
   );
 
+  const rawContent = (about || '').trim();
+  const isUrl = rawContent !== '' && isHttpUrl(rawContent);
+  const isHtml = rawContent !== '' && isLikelyHtml(rawContent);
+
   return (
     <div className='mt-[60px] px-2'>
-      {aboutLoaded && about === '' ? (
+      {aboutLoaded && rawContent === '' ? (
         <div className='flex justify-center items-center h-screen p-8'>
           <Empty
             image={
@@ -153,16 +164,20 @@ const About = () => {
         </div>
       ) : (
         <>
-          {about.startsWith('https://') ? (
+          {isUrl ? (
             <iframe
-              src={about}
+              src={rawContent}
+              title={t('关于')}
+              sandbox='allow-forms allow-popups allow-popups-to-escape-sandbox allow-scripts'
               style={{ width: '100%', height: '100vh', border: 'none' }}
             />
           ) : (
-            <div
-              style={{ fontSize: 'larger' }}
-              dangerouslySetInnerHTML={{ __html: about }}
-            ></div>
+            <div style={{ fontSize: 'larger' }}>
+              <RichContent
+                mode={isHtml ? 'html' : 'markdown'}
+                content={rawContent}
+              />
+            </div>
           )}
         </>
       )}
