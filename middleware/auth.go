@@ -24,7 +24,12 @@ import (
 	"gorm.io/gorm"
 )
 
-const authIdentityContextKey = "auth_identity"
+const (
+	authIdentityContextKey        = "auth_identity"
+	accessTokenLookupContextKey   = "access_token_lookup"
+	accessTokenIdentityContextKey = "access_token_identity"
+	accessTokenSessionRequiredMsg = "a dashboard login session is required"
+)
 
 type dashboardCredentialKind int
 
@@ -62,11 +67,21 @@ func authHelper(c *gin.Context, minRole int) {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_INSUFFICIENT_PRIVILEGE", "message": common.TranslateMessage(c, i18n.MsgAuthInsufficientPrivilege)})
 		return
 	}
+	var lookup *accessTokenLookup
+	if useAccessToken {
+		lookup = requestAccessTokenLookup(c)
+		if !enforceAccessTokenRoute(c, lookup, true) {
+			return
+		}
+	}
 	if !validUserInfo(user.Username, user.Role) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "code": "AUTH_USER_INVALID", "message": common.TranslateMessage(c, i18n.MsgAuthUserInfoInvalid)})
 		return
 	}
 	setDashboardAuthContext(c, user, identity, useAccessToken)
+	if lookup != nil {
+		setAccessTokenContext(c, lookup)
+	}
 
 	// 管理/root 写操作审计兜底：内聚在鉴权链路里，保证任何经过 AdminAuth/RootAuth
 	// 的写接口都会自动留痕（无需在路由上单独挂审计中间件，避免漏挂）。
@@ -91,8 +106,20 @@ func TryUserAuth() func(c *gin.Context) {
 			writeDashboardAuthError(c, err)
 			return
 		}
+		// Optional authentication never elevates a token beyond its grant: a
+		// token the route would reject leaves the request anonymous.
+		var lookup *accessTokenLookup
+		if credentialKind == dashboardCredentialPAT {
+			lookup = requestAccessTokenLookup(c)
+			if user.Status != common.UserStatusEnabled || !enforceAccessTokenRoute(c, lookup, false) {
+				credentialKind = dashboardCredentialUnmatched
+			}
+		}
 		if credentialKind != dashboardCredentialUnmatched {
 			setDashboardAuthContext(c, user, identity, credentialKind == dashboardCredentialPAT)
+			if credentialKind == dashboardCredentialPAT {
+				setAccessTokenContext(c, lookup)
+			}
 		}
 		c.Next()
 	}
@@ -145,20 +172,19 @@ func GetSessionAuthIdentity(c *gin.Context) (service.AuthIdentity, bool) {
 	return identity, true
 }
 
-// GetStepUpIdentity 本地补丁：可以申请和消费安全验证凭证的身份——浏览器会话，
-// 或绑定到自身会话的访问令牌。没有会话的旧式访问令牌两者都不满足。
+// GetStepUpIdentity returns the identity that may request and consume
+// security verification proofs: a browser session, or a scoped access token
+// bound to its own pat:<id> session. Legacy access tokens have neither.
 func GetStepUpIdentity(c *gin.Context) (service.AuthIdentity, bool) {
 	if identity, ok := GetSessionAuthIdentity(c); ok {
 		return identity, true
 	}
-	identity, ok := GetAuthIdentity(c)
-	if !ok || identity.UserID <= 0 {
+	value, ok := c.Get(accessTokenIdentityContextKey)
+	if !ok {
 		return service.AuthIdentity{}, false
 	}
-	if identity.SessionID == "" {
-		return service.AuthIdentity{}, false
-	}
-	return identity, true
+	identity, ok := value.(service.AuthIdentity)
+	return identity, ok && identity.UserID > 0 && identity.SessionID != ""
 }
 
 func authenticateDashboardRequest(c *gin.Context) (*model.UserBase, service.AuthIdentity, bool, error) {
@@ -190,19 +216,142 @@ func classifyDashboardCredential(c *gin.Context) (*model.UserBase, service.AuthI
 		}
 		return user, identity, dashboardCredentialInternal, nil
 	}
-	patUser, err := model.ValidateAccessToken(raw)
-	if err != nil {
-		return nil, service.AuthIdentity{}, dashboardCredentialPAT, err
+	lookup := lookupAccessToken(c, raw)
+	if lookup.user != nil {
+		beginAccessTokenAudit(c, lookup.user, lookup.ref)
 	}
-	if patUser == nil || patUser.Id <= 0 {
+	if lookup.err != nil {
+		if errors.Is(lookup.err, model.ErrAccessTokenExpired) {
+			setAccessTokenAuditParam(c, "failure_reason", "expired")
+		}
+		return nil, service.AuthIdentity{}, dashboardCredentialPAT, lookup.err
+	}
+	if lookup.user == nil {
 		return nil, service.AuthIdentity{}, dashboardCredentialUnmatched, nil
 	}
-	beginAccessTokenAudit(c, patUser, raw)
-	user, err := model.GetUserCache(patUser.Id)
-	if err != nil {
-		return nil, service.AuthIdentity{}, dashboardCredentialPAT, err
+	return lookup.user, service.AuthIdentity{UserID: lookup.user.Id, UserAuthVersion: lookup.user.AuthVersion}, dashboardCredentialPAT, nil
+}
+
+// accessTokenLookup is the per-request result of resolving an opaque dashboard
+// credential. A nil user with a nil err means the value is not a PAT.
+type accessTokenLookup struct {
+	ref    string
+	legacy bool
+	token  *model.UserAccessToken
+	user   *model.UserBase
+	err    error
+}
+
+// lookupAccessToken resolves raw once per request, so the access audit and
+// authentication share one database lookup. 作用域令牌（nap_ 前缀）按哈希查
+// user_access_tokens 并校验过期；非 nap_ 前缀的值按旧单访问令牌查 users.access_token，
+// 旧令牌长期可用，不随过渡期退役。
+func lookupAccessToken(c *gin.Context, raw string) *accessTokenLookup {
+	ref := model.AccessTokenFingerprint(raw)
+	if cached := requestAccessTokenLookup(c); cached != nil && cached.ref == ref {
+		return cached
 	}
-	return user, service.AuthIdentity{UserID: user.Id, UserAuthVersion: user.AuthVersion}, dashboardCredentialPAT, nil
+	lookup := &accessTokenLookup{ref: ref}
+	c.Set(accessTokenLookupContextKey, lookup)
+	if !strings.HasPrefix(raw, model.AccessTokenPrefix) {
+		lookup.legacy = true
+		legacyUser, err := model.FindUserByLegacyAccessToken(raw)
+		if err != nil || legacyUser == nil || legacyUser.Id <= 0 {
+			lookup.err = err
+			return lookup
+		}
+		lookup.user, lookup.err = model.GetUserCache(legacyUser.Id)
+		return lookup
+	}
+	token, err := model.FindUserAccessTokenByHash(ref)
+	if err != nil || token == nil {
+		lookup.err = err
+		return lookup
+	}
+	lookup.token = token
+	lookup.user, lookup.err = model.GetUserCache(token.UserId)
+	if lookup.err == nil && token.Expired(common.GetTimestamp()) {
+		// Keep the owner so the rejected attempt is still audited.
+		lookup.err = model.ErrAccessTokenExpired
+	}
+	return lookup
+}
+
+func requestAccessTokenLookup(c *gin.Context) *accessTokenLookup {
+	value, _ := c.Get(accessTokenLookupContextKey)
+	lookup, _ := value.(*accessTokenLookup)
+	return lookup
+}
+
+// enforceAccessTokenRoute applies the route's access token rule (fail closed:
+// scoped tokens cannot call undeclared routes). With abort set it writes the
+// 403 response and records the reason in the access audit. Legacy tokens keep
+// reaching every route they could reach before scoped tokens existed.
+func enforceAccessTokenRoute(c *gin.Context, lookup *accessTokenLookup, abort bool) bool {
+	if lookup == nil {
+		// Only reachable if a PAT were classified without its lookup; fail closed.
+		if abort {
+			writeDashboardAuthError(c, service.ErrAuthTokenInvalid)
+		}
+		return false
+	}
+	key := c.Request.Method + " " + c.FullPath()
+	rule, declared := AccessTokenRouteRule(key)
+	code, reason, message := "", "", common.NewMessage("Unauthorized, insufficient privileges")
+	switch {
+	case declared && rule.kind == accessTokenRuleSession:
+		code, reason, message = "AUTH_SESSION_REQUIRED", "session_required", common.NewMessage(accessTokenSessionRequiredMsg)
+	case lookup.legacy:
+		return true
+	case !declared:
+		common.SysError(common.LogText("access token route is not declared: %s", key))
+		code, reason = "ACCESS_TOKEN_ROUTE_UNDECLARED", "route_undeclared"
+	case rule.kind == accessTokenRuleAny, service.AccessTokenScopeGranted(lookup.token.GetScopes(), rule.scope):
+		return true
+	default:
+		code, reason = "ACCESS_TOKEN_SCOPE_DENIED", "scope_denied"
+		message = common.NewMessage("The access token lacks the required permission: {{scope}}", map[string]any{"scope": rule.scope})
+		if abort {
+			setAccessTokenAuditParam(c, "required_scope", rule.scope)
+		}
+	}
+	if abort {
+		setAccessTokenAuditParam(c, "failure_reason", reason)
+		abortWithWebMessage(c, http.StatusForbidden, code, message)
+	}
+	return false
+}
+
+// setAccessTokenContext exposes the token grant to handlers and records the
+// token's use. Scoped tokens also get a step-up identity bound to the token
+// instead of a browser session.
+func setAccessTokenContext(c *gin.Context, lookup *accessTokenLookup) {
+	if lookup == nil {
+		return
+	}
+	_, alreadySet := c.Get(accessTokenIdentityContextKey)
+	c.Set("access_token_legacy", lookup.legacy)
+	// Security audit params identify the token the same way the access audit does.
+	c.Set("access_token_ref", lookup.ref)
+	if lookup.legacy {
+		c.Set("access_token_id", 0)
+		c.Set("access_token_scopes", []string{})
+		return
+	}
+	c.Set("access_token_id", lookup.token.Id)
+	c.Set("access_token_scopes", lookup.token.GetScopes())
+	c.Set(accessTokenIdentityContextKey, service.AuthIdentity{
+		UserID:          lookup.user.Id,
+		SessionID:       model.AccessTokenSessionID(lookup.token.Id),
+		UserAuthVersion: lookup.user.AuthVersion,
+		SessionVersion:  model.AccessTokenSessionVersion,
+	})
+	if alreadySet {
+		return
+	}
+	if err := model.TouchUserAccessToken(lookup.token.Id, c.ClientIP(), common.GetTimestamp()); err != nil {
+		logger.LogError(c.Request.Context(), common.LogText("access token last-use update failed (token_id=%d): %v", lookup.token.Id, err))
+	}
 }
 
 // legacySessionCredential authenticates classic-frontend dashboard requests
@@ -272,6 +421,10 @@ func setDashboardAuthContext(c *gin.Context, user *model.UserBase, identity serv
 }
 
 func writeDashboardAuthError(c *gin.Context, err error) {
+	if errors.Is(err, model.ErrAccessTokenExpired) {
+		abortWithWebMessage(c, http.StatusUnauthorized, "ACCESS_TOKEN_EXPIRED", common.NewMessage("Unauthorized, the access token has expired"))
+		return
+	}
 	if errors.Is(err, service.ErrAuthTokenExpired) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "code": "AUTH_TOKEN_EXPIRED", "message": common.TranslateMessage(c, i18n.MsgAuthNotLoggedIn)})
 		return
@@ -286,6 +439,17 @@ func writeDashboardAuthError(c *gin.Context, err error) {
 	}
 	common.SysLog("dashboard authentication error: " + err.Error())
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"success": false, "code": "AUTH_INTERNAL_ERROR", "message": common.TranslateMessage(c, i18n.MsgDatabaseError)})
+}
+
+// abortWithWebMessage answers a web console request; the web console
+// translates message by its English key, and code stays a stable error code.
+func abortWithWebMessage(c *gin.Context, status int, code string, message *common.Message) {
+	var fields []gin.H
+	if code != "" {
+		fields = append(fields, gin.H{"code": code})
+	}
+	common.ApiErrorStatus(c, status, message, fields...)
+	c.Abort()
 }
 
 func RequirePermission(permission authz.Permission) func(c *gin.Context) {

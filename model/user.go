@@ -1261,6 +1261,19 @@ func ValidateAccessToken(token string) (*User, error) {
 	if LegacyAccessTokensRetired(common.GetTimestamp()) {
 		return nil, ErrLegacyAccessTokenRetired
 	}
+	return FindUserByLegacyAccessToken(token)
+}
+
+// FindUserByLegacyAccessToken resolves the single pre-scope dashboard token
+// stored in users.access_token, without the upstream transition deadline.
+//
+// 本二开保留 /api/user/token 这个旧单访问令牌入口，旧令牌与作用域访问令牌并列
+// 长期可用，所以面板认证走这里：只做列匹配，不因过渡期截止而退役。
+// ValidateAccessToken 仍按上游语义在截止后拒绝，供旧令牌管理接口使用。
+func FindUserByLegacyAccessToken(token string) (*User, error) {
+	if token == "" {
+		return nil, nil
+	}
 	token = strings.Replace(token, "Bearer ", "", 1)
 	user := &User{}
 	err := DB.Where("access_token = ?", token).First(user).Error
