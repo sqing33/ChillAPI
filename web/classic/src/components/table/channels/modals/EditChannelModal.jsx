@@ -68,6 +68,8 @@ import ParamOverrideEditorModal from './ParamOverrideEditorModal';
 import JSONEditor from '../../../common/ui/JSONEditor';
 import SecurityProofModal from '../../../common/modals/SecurityProofModal';
 import StatusCodeRiskGuardModal from './StatusCodeRiskGuardModal';
+import ChannelQuickOptions from './ChannelQuickOptionsPanel';
+import ModelMappingBatchModal from './ModelMappingBatchModal';
 import ChannelKeyDisplay from '../../../common/ui/ChannelKeyDisplay';
 import { useSecurityProof } from '../../../../hooks/common/useSecurityProof';
 import { parseChannelConnectionString } from '../../../../helpers/token';
@@ -76,6 +78,11 @@ import {
   collectInvalidStatusCodeEntries,
   collectNewDisallowedStatusCodeRedirects,
 } from './statusCodeRiskGuard';
+import {
+  setHeaderPassthrough,
+  supportsResponsesWebSocket,
+} from './channelQuickOptions';
+import { mergeModelMappingPairs } from './modelMappingRules';
 import {
   IconSave,
   IconClose,
@@ -247,6 +254,12 @@ const EditChannelModal = (props) => {
     thinking_to_content: false,
     proxy: '',
     pass_through_body_enabled: false,
+    // 存入 setting.responses_websocket_enabled（仅支持的渠道类型生效）
+    responses_websocket_enabled: false,
+    // 存入 setting.tls_insecure_skip_verify
+    tls_insecure_skip_verify: false,
+    // 存入 setting.no_charge_empty_failure
+    no_charge_empty_failure: false,
     system_prompt: '',
     system_prompt_override: false,
     // 仅类型 61（任务插件渠道）：存入 setting.task_plugin_key
@@ -284,6 +297,8 @@ const EditChannelModal = (props) => {
   const [multiKeyMode, setMultiKeyMode] = useState('random');
   const [autoBan, setAutoBan] = useState(true);
   const [autoTest, setAutoTest] = useState(true);
+  const [modelMappingBatchVisible, setModelMappingBatchVisible] =
+    useState(false);
   const [inputs, setInputs] = useState(originInputs);
   const [originModelOptions, setOriginModelOptions] = useState([]);
   const [modelOptions, setModelOptions] = useState([]);
@@ -612,6 +627,9 @@ const EditChannelModal = (props) => {
     thinking_to_content: false,
     proxy: '',
     pass_through_body_enabled: false,
+    responses_websocket_enabled: false,
+    tls_insecure_skip_verify: false,
+    no_charge_empty_failure: false,
     system_prompt: '',
   });
   const showApiConfigCard = true; // 控制是否显示 API 配置卡片
@@ -630,8 +648,23 @@ const EditChannelModal = (props) => {
     // 同步更新inputs状态
     setInputs((prev) => ({ ...prev, [key]: value }));
 
-    // 生成setting JSON并更新
-    const newSettings = { ...channelSettings, [key]: value };
+    // 生成setting JSON并更新（保留 setting 中其它未知键）
+    let existingSettings = {};
+    if (inputs.setting) {
+      try {
+        const parsed = JSON.parse(inputs.setting);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existingSettings = parsed;
+        }
+      } catch (error) {
+        existingSettings = {};
+      }
+    }
+    const newSettings = {
+      ...existingSettings,
+      ...channelSettings,
+      [key]: value,
+    };
     const settingsJson = JSON.stringify(newSettings);
     handleInputChange('setting', settingsJson);
   };
@@ -966,6 +999,12 @@ const EditChannelModal = (props) => {
           data.proxy = parsedSettings.proxy || '';
           data.pass_through_body_enabled =
             parsedSettings.pass_through_body_enabled || false;
+          data.responses_websocket_enabled =
+            parsedSettings.responses_websocket_enabled === true;
+          data.tls_insecure_skip_verify =
+            parsedSettings.tls_insecure_skip_verify === true;
+          data.no_charge_empty_failure =
+            parsedSettings.no_charge_empty_failure === true;
           data.system_prompt = parsedSettings.system_prompt || '';
           data.system_prompt_override =
             parsedSettings.system_prompt_override || false;
@@ -976,6 +1015,9 @@ const EditChannelModal = (props) => {
           data.thinking_to_content = false;
           data.proxy = '';
           data.pass_through_body_enabled = false;
+          data.responses_websocket_enabled = false;
+          data.tls_insecure_skip_verify = false;
+          data.no_charge_empty_failure = false;
           data.system_prompt = '';
           data.system_prompt_override = false;
           data.task_plugin_key = '';
@@ -985,6 +1027,9 @@ const EditChannelModal = (props) => {
         data.thinking_to_content = false;
         data.proxy = '';
         data.pass_through_body_enabled = false;
+        data.responses_websocket_enabled = false;
+        data.tls_insecure_skip_verify = false;
+        data.no_charge_empty_failure = false;
         data.system_prompt = '';
         data.system_prompt_override = false;
         data.task_plugin_key = '';
@@ -1126,6 +1171,9 @@ const EditChannelModal = (props) => {
         thinking_to_content: data.thinking_to_content,
         proxy: data.proxy,
         pass_through_body_enabled: data.pass_through_body_enabled,
+        responses_websocket_enabled: data.responses_websocket_enabled,
+        tls_insecure_skip_verify: data.tls_insecure_skip_verify,
+        no_charge_empty_failure: data.no_charge_empty_failure,
         system_prompt: data.system_prompt,
         system_prompt_override: data.system_prompt_override || false,
       });
@@ -1168,6 +1216,8 @@ const EditChannelModal = (props) => {
         (data.system_prompt && data.system_prompt.trim()) ||
         data.thinking_to_content ||
         data.pass_through_body_enabled ||
+        data.tls_insecure_skip_verify ||
+        data.responses_websocket_enabled ||
         data.force_format ||
         data.claude_beta_query ||
         data.system_prompt_override;
@@ -1278,6 +1328,66 @@ const EditChannelModal = (props) => {
       normalizedModelsToUse.includes(currentValue) ? currentValue : '',
     );
     setModelMappingValueModalVisible(true);
+  };
+
+  const handleQuickOptionChange = (field, value) => {
+    const checked = value === true;
+    if (field === 'header_override_passthrough') {
+      const nextHeaderOverride = setHeaderPassthrough(
+        inputs.header_override,
+        checked,
+      );
+      handleInputChange('header_override', nextHeaderOverride);
+      return;
+    }
+    if (field === 'auto_ban') {
+      setAutoBan(checked);
+      handleInputChange('auto_ban', checked ? 1 : 0);
+      return;
+    }
+    if (field === 'upstream_model_update_check_enabled') {
+      handleChannelOtherSettingsChange(field, checked);
+      return;
+    }
+    if (field === 'pass_through_body_enabled') {
+      handleChannelSettingsChange(field, checked);
+      return;
+    }
+    setChannelSettings((prev) => ({ ...prev, [field]: checked }));
+    handleInputChange(field, checked);
+  };
+
+  const openModelMappingBatch = async () => {
+    if (
+      MODEL_FETCHABLE_CHANNEL_TYPES.has(inputs.type) &&
+      fetchedModels.length === 0 &&
+      (isEdit || String(inputs.key || '').trim() !== '')
+    ) {
+      await fetchUpstreamModelList('models', { silent: true });
+    }
+    setModelMappingBatchVisible(true);
+  };
+
+  const applyModelMappingBatch = ({ pairs, syncModels }) => {
+    const merged = mergeModelMappingPairs(inputs.model_mapping || '', pairs);
+    if (merged === null) {
+      showError(t('模型重定向必须是合法的 JSON 对象，无法批量写入'));
+      return false;
+    }
+    handleInputChange('model_mapping', merged);
+    if (syncModels && Array.isArray(pairs) && pairs.length > 0) {
+      const aliasSet = new Set(pairs.map((pair) => pair.from));
+      const targetSet = new Set(pairs.map((pair) => pair.to));
+      const currentModels = Array.isArray(inputs.models) ? inputs.models : [];
+      const nextModels = currentModels.filter((model) => !targetSet.has(model));
+      aliasSet.forEach((alias) => {
+        if (!nextModels.includes(alias)) {
+          nextModels.push(alias);
+        }
+      });
+      handleInputChange('models', nextModels);
+    }
+    return true;
   };
 
   const fetchModels = async () => {
@@ -1536,9 +1646,13 @@ const EditChannelModal = (props) => {
       thinking_to_content: false,
       proxy: '',
       pass_through_body_enabled: false,
+      responses_websocket_enabled: false,
+      tls_insecure_skip_verify: false,
+      no_charge_empty_failure: false,
       system_prompt: '',
       system_prompt_override: false,
     });
+    setModelMappingBatchVisible(false);
     // 重置密钥模式状态
     setKeyMode('append');
     // 重置企业账户状态
@@ -1900,15 +2014,42 @@ const EditChannelModal = (props) => {
       localInputs.other = 'v2.1';
     }
 
-    // 生成渠道额外设置JSON
+    // 生成渠道额外设置JSON（保留 setting 中其它未知键，避免保存时丢失）
+    let existingSettingBase = {};
+    const rawExistingSetting = localInputs.setting || inputs.setting;
+    if (rawExistingSetting) {
+      try {
+        const parsed = JSON.parse(rawExistingSetting);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existingSettingBase = parsed;
+        }
+      } catch (error) {
+        existingSettingBase = {};
+      }
+    }
     const channelExtraSettings = {
+      ...existingSettingBase,
       force_format: localInputs.force_format || false,
       thinking_to_content: localInputs.thinking_to_content || false,
       proxy: localInputs.proxy || '',
       pass_through_body_enabled: localInputs.pass_through_body_enabled || false,
+      // 后端仅对允许的渠道类型识别 Responses WebSocket，其它类型强制关闭
+      responses_websocket_enabled:
+        supportsResponsesWebSocket(localInputs.type) &&
+        localInputs.responses_websocket_enabled === true,
       system_prompt: localInputs.system_prompt || '',
       system_prompt_override: localInputs.system_prompt_override || false,
     };
+    if (localInputs.tls_insecure_skip_verify === true) {
+      channelExtraSettings.tls_insecure_skip_verify = true;
+    } else {
+      delete channelExtraSettings.tls_insecure_skip_verify;
+    }
+    if (localInputs.no_charge_empty_failure === true) {
+      channelExtraSettings.no_charge_empty_failure = true;
+    } else {
+      delete channelExtraSettings.no_charge_empty_failure;
+    }
     if (localInputs.type === TASK_PLUGIN_CHANNEL_TYPE) {
       const taskPluginKey = (localInputs.task_plugin_key || '').trim();
       if (!taskPluginKey) {
@@ -2063,6 +2204,9 @@ const EditChannelModal = (props) => {
     delete localInputs.thinking_to_content;
     delete localInputs.proxy;
     delete localInputs.pass_through_body_enabled;
+    delete localInputs.responses_websocket_enabled;
+    delete localInputs.tls_insecure_skip_verify;
+    delete localInputs.no_charge_empty_failure;
     delete localInputs.system_prompt;
     delete localInputs.system_prompt_override;
     delete localInputs.task_plugin_key;
@@ -3211,6 +3355,18 @@ const EditChannelModal = (props) => {
                     }
                     extraText={t('启用请求体透传功能')}
                   />
+                  <Form.Switch
+                    field='tls_insecure_skip_verify'
+                    label={t('跳过上游 TLS 证书校验')}
+                    checkedText={t('开')}
+                    uncheckedText={t('关')}
+                    onChange={(value) =>
+                      handleInputChange('tls_insecure_skip_verify', value)
+                    }
+                    extraText={t(
+                      '接受未通过校验的上游证书（如自签名证书）。存在中间人攻击风险，仅对可信的内部上游开启。',
+                    )}
+                  />
 
                   <Form.Input
                     field='proxy'
@@ -3311,6 +3467,24 @@ const EditChannelModal = (props) => {
                           </div>
                         </div>
                       </div>
+
+                      <ChannelQuickOptions
+                        channelType={inputs.type}
+                        values={{
+                          pass_through_body_enabled:
+                            inputs.pass_through_body_enabled === true,
+                          header_override: inputs.header_override || '',
+                          auto_ban:
+                            inputs.auto_ban === 1 || inputs.auto_ban === true,
+                          upstream_model_update_check_enabled:
+                            inputs.upstream_model_update_check_enabled === true,
+                          responses_websocket_enabled:
+                            inputs.responses_websocket_enabled === true,
+                          no_charge_empty_failure:
+                            inputs.no_charge_empty_failure === true,
+                        }}
+                        onChange={handleQuickOptionChange}
+                      />
 
                       {isIonetChannel && (
                         <Banner
@@ -4477,6 +4651,17 @@ const EditChannelModal = (props) => {
                         extraText={t(
                           '键为请求中的模型名称，值为要替换的模型名称',
                         )}
+                        extraFooter={
+                          <div className='flex justify-end'>
+                            <Button
+                              size='small'
+                              type='secondary'
+                              onClick={openModelMappingBatch}
+                            >
+                              {t('批量编辑')}
+                            </Button>
+                          </div>
+                        }
                       />
 
                       {/* Auto Test - Core Config */}
@@ -4498,7 +4683,10 @@ const EditChannelModal = (props) => {
                         label={t('是否自动禁用')}
                         checkedText={t('开')}
                         uncheckedText={t('关')}
-                        onChange={(value) => setAutoBan(value)}
+                        onChange={(value) => {
+                          setAutoBan(value);
+                          handleInputChange('auto_ban', value ? 1 : 0);
+                        }}
                         extraText={t(
                           'channel_auto_ban_description',
                         )}
@@ -4789,6 +4977,14 @@ const EditChannelModal = (props) => {
           setModelMappingValueModalVisible(false);
         }}
         onCancel={() => setModelMappingValueModalVisible(false)}
+      />
+
+      <ModelMappingBatchModal
+        visible={modelMappingBatchVisible}
+        upstreamModels={fetchedModels}
+        channelModels={inputs.models || []}
+        onCancel={() => setModelMappingBatchVisible(false)}
+        onApply={applyModelMappingBatch}
       />
 
       <OllamaModelModal
