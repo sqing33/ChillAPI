@@ -260,9 +260,11 @@ func TestAccessTokenLifecycleAndLateRequests(t *testing.T) {
 	legacyProof = issueAccessTokenRevokeProof(t, identity, service.AccessTokenRevokeContext{Legacy: true})
 	response = accessTokenRequest(router, "DELETE", "/api/user/access_tokens/legacy", browser, legacyProof, "")
 	assert.Equal(t, http.StatusNotFound, response.Code)
+	// 本地刻意保留旧单访问令牌入口（/api/user/token，见 model.FindUserByLegacyAccessToken）：
+	// 过渡期截止后旧令牌管理接口按退役处理（不列出、不可吊销），但面板认证仍接受旧令牌，
+	// 所以这里保持 200（与上游 401 ACCESS_TOKEN_LEGACY_RETIRED 的差异是有意为之）。
 	response = accessTokenRequest(router, "GET", "/api/user/self", legacy, "", "")
-	assert.Equal(t, http.StatusUnauthorized, response.Code)
-	assert.Contains(t, response.Body.String(), `"code":"ACCESS_TOKEN_LEGACY_RETIRED"`)
+	assert.Equal(t, http.StatusOK, response.Code)
 	stored, err := model.GetUserById(user.Id, true)
 	require.NoError(t, err)
 	assert.Equal(t, legacy, stored.GetAccessToken())

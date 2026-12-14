@@ -135,6 +135,7 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 			db := modelManagementDB(t, dialect.kind, dsn)
 			previousRetryTimes := common.RetryTimes
 			previousGroups := setting.UserUsableGroups2JSONString()
+			previousRatios := ratio_setting.GroupRatio2JSONString()
 			previousMaxGroups := setting.GetMaxTokenAutoGroups()
 			affinity := operation_setting.GetChannelAffinitySetting()
 			previousAffinity := *affinity
@@ -142,6 +143,7 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 				common.RetryTimes = previousRetryTimes
 				*affinity = previousAffinity
 				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousGroups))
+				require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
 				require.NoError(t, setting.UpdateMaxTokenAutoGroups(fmt.Sprint(previousMaxGroups)))
 			})
 			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","empty":"Empty"}`))
