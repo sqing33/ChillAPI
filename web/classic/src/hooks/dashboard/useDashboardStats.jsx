@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useMemo } from 'react';
-import { Wallet, Activity, Zap, Gauge } from 'lucide-react';
+import { Wallet, Activity, Zap, Gauge, Download, Upload } from 'lucide-react';
 import {
   IconMoneyExchangeStroked,
   IconHistogram,
@@ -29,7 +29,7 @@ import {
   IconTypograph,
   IconSend,
 } from '@douyinfe/semi-icons';
-import { renderQuota } from '../../helpers';
+import { renderNumber, renderQuota } from '../../helpers';
 import { createSectionTitle } from '../../helpers/dashboard';
 
 export const useDashboardStats = (
@@ -41,7 +41,21 @@ export const useDashboardStats = (
   performanceMetrics,
   navigate,
   t,
+  quotaData,
 ) => {
+  const cacheTokens = useMemo(() => {
+    let read = 0;
+    let write = 0;
+    const list = Array.isArray(quotaData) ? quotaData : [];
+    for (const item of list) {
+      const readValue = Number(item?.cache_read_tokens);
+      const writeValue = Number(item?.cache_creation_tokens);
+      if (Number.isFinite(readValue) && readValue > 0) read += readValue;
+      if (Number.isFinite(writeValue) && writeValue > 0) write += writeValue;
+    }
+    return { read, write };
+  }, [quotaData]);
+
   const groupedStatsData = useMemo(
     () => [
       {
@@ -108,6 +122,22 @@ export const useDashboardStats = (
             trendData: trendData.tokens,
             trendColor: '#ec4899',
           },
+          {
+            title: t('缓存读取'),
+            value: renderNumber(cacheTokens.read),
+            icon: <Download size={14} />,
+            avatarColor: 'teal',
+            trendData: [],
+            trendColor: '#14b8a6',
+          },
+          {
+            title: t('缓存写入'),
+            value: renderNumber(cacheTokens.write),
+            icon: <Upload size={14} />,
+            avatarColor: 'purple',
+            trendData: [],
+            trendColor: '#8b5cf6',
+          },
         ],
       },
       {
@@ -144,6 +174,7 @@ export const useDashboardStats = (
       performanceMetrics,
       navigate,
       t,
+      cacheTokens,
     ],
   );
 

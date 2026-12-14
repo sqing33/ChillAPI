@@ -23,6 +23,7 @@ import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 
 import DashboardHeader from './DashboardHeader';
+import SetupGuide from './SetupGuide';
 import StatsCards from './StatsCards';
 import ChartsPanel from './ChartsPanel';
 import ApiInfoPanel from './ApiInfoPanel';
@@ -80,6 +81,7 @@ const Dashboard = () => {
     dashboardData.performanceMetrics,
     dashboardData.navigate,
     dashboardData.t,
+    dashboardData.quotaData,
   );
 
   // ========== 数据处理 ==========
@@ -175,6 +177,13 @@ const Dashboard = () => {
       <UpdateNoticeBanner
         isAdminUser={dashboardData.isAdminUser}
         currentVersion={statusState?.status?.version || ''}
+        t={dashboardData.t}
+      />
+
+      <SetupGuide
+        userState={userState}
+        isAdminUser={dashboardData.isAdminUser}
+        apiInfoData={apiInfoData}
         t={dashboardData.t}
       />
 

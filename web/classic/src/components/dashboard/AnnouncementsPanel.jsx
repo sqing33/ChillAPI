@@ -17,8 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Card, Tag, Timeline, Empty } from '@douyinfe/semi-ui';
+import React, { useState } from 'react';
+import { Button, Card, Tag, Timeline, Empty } from '@douyinfe/semi-ui';
 import { Bell } from 'lucide-react';
 import { marked } from 'marked';
 import {
@@ -26,6 +26,7 @@ import {
   IllustrationConstructionDark,
 } from '@douyinfe/semi-illustrations';
 import ScrollableContainer from '../common/ui/ScrollableContainer';
+import AnnouncementDetailModal from './AnnouncementDetailModal';
 
 const AnnouncementsPanel = ({
   announcementData,
@@ -34,7 +35,9 @@ const AnnouncementsPanel = ({
   ILLUSTRATION_SIZE,
   t,
 }) => {
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
   return (
+    <>
     <Card
       {...CARD_PROPS}
       className='shadow-sm !rounded-2xl lg:col-span-2'
@@ -95,12 +98,34 @@ const AnnouncementsPanel = ({
                     ) : null
                   }
                 >
-                  <div>
+                  <div
+                    className='cursor-pointer'
+                    role='button'
+                    tabIndex={0}
+                    onClick={() => setSelectedAnnouncement(item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedAnnouncement(item);
+                      }
+                    }}
+                  >
                     <div
                       dangerouslySetInnerHTML={{
                         __html: marked.parse(item.content || ''),
                       }}
                     />
+                    <Button
+                      size='small'
+                      theme='borderless'
+                      className='!px-0 mt-1'
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedAnnouncement(item);
+                      }}
+                    >
+                      {t('查看详情')}
+                    </Button>
                   </div>
                 </Timeline.Item>
               );
@@ -120,6 +145,13 @@ const AnnouncementsPanel = ({
         )}
       </ScrollableContainer>
     </Card>
+    <AnnouncementDetailModal
+      announcement={selectedAnnouncement}
+      visible={Boolean(selectedAnnouncement)}
+      onClose={() => setSelectedAnnouncement(null)}
+      t={t}
+    />
+    </>
   );
 };
 
