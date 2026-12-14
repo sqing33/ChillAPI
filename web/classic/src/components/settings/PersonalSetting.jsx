@@ -39,6 +39,7 @@ import { useTranslation } from 'react-i18next';
 import UserInfoHeader from './personal/components/UserInfoHeader';
 import AccountManagement from './personal/cards/AccountManagement';
 import LoginSessionsCard from './personal/components/LoginSessionsCard';
+import ScopedAccessTokensCard from './personal/cards/ScopedAccessTokensCard';
 import NotificationSettings from './personal/cards/NotificationSettings';
 import PreferencesSettings from './personal/cards/PreferencesSettings';
 import CheckinCalendar from './personal/cards/CheckinCalendar';
@@ -770,6 +771,8 @@ const PersonalSetting = () => {
               />
 
               {/* 登录设备 / 会话管理 */}
+              <ScopedAccessTokensCard />
+
               <LoginSessionsCard />
 
               {/* 偏好设置（语言等） */}
