@@ -24,6 +24,8 @@ import {
   Card,
   Empty,
   Form,
+  Radio,
+  RadioGroup,
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
@@ -32,10 +34,11 @@ import {
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
 import { IconSearch } from '@douyinfe/semi-icons';
-import { API, showError, timestamp2string } from '../../../helpers';
+import { API, isAdmin, showError, timestamp2string } from '../../../helpers';
 import { createCardProPagination } from '../../../helpers/utils';
 import CardPro from '../../common/ui/CardPro';
 import CardTable from '../../common/ui/CardTable';
+import AuditLogDetailsModal from './AuditLogDetailsModal';
 
 const { Text, Paragraph } = Typography;
 
@@ -74,15 +77,27 @@ const AuditTable = () => {
   const [pageSize, setPageSize] = useState(AUDIT_DEFAULT_PAGE_SIZE);
   const [logCount, setLogCount] = useState(0);
   const [formApi, setFormApi] = useState(null);
+  const [scope, setScope] = useState('all');
+  const [accessRevoked, setAccessRevoked] = useState(false);
+  const [detailRecord, setDetailRecord] = useState(null);
 
-  const loadLogs = async (page = activePage, size = pageSize) => {
+  const canReadAll = isAdmin();
+  const effectiveScope = canReadAll && !accessRevoked ? scope : 'self';
+
+  const loadLogs = async (
+    page = activePage,
+    size = pageSize,
+    targetScope = effectiveScope,
+  ) => {
     setLoading(true);
     try {
       const values = formApi ? formApi.getValues() : {};
       const params = new URLSearchParams();
       params.set('p', String(page));
       params.set('page_size', String(size));
-      if (values.username) params.set('username', values.username.trim());
+      if (targetScope !== 'self' && values.username) {
+        params.set('username', values.username.trim());
+      }
       if (values.category) params.set('category', values.category);
       if (values.success !== undefined && values.success !== '') {
         params.set('success', values.success);
@@ -102,7 +117,10 @@ const AuditTable = () => {
           String(Math.floor(new Date(values.dateRange[1]).getTime() / 1000)),
         );
       }
-      const res = await API.get(`/api/audit?${params.toString()}`);
+      const endpoint = targetScope === 'all' ? '/api/audit' : '/api/audit/self';
+      const res = await API.get(`${endpoint}?${params.toString()}`, {
+        skipErrorHandler: true,
+      });
       const { success, message, data } = res.data;
       if (success) {
         setLogs(data?.items || []);
@@ -113,7 +131,17 @@ const AuditTable = () => {
         showError(message);
       }
     } catch (error) {
-      showError(error?.message || t('加载审计日志失败'));
+      if (targetScope === 'all' && error?.response?.status === 403) {
+        setAccessRevoked(true);
+        setScope('self');
+        await loadLogs(1, size, 'self');
+        return;
+      }
+      showError(
+        error?.response?.data?.message ||
+          error?.message ||
+          t('加载审计日志失败'),
+      );
     } finally {
       setLoading(false);
     }
@@ -125,14 +153,21 @@ const AuditTable = () => {
     const localPageSize =
       parseInt(localStorage.getItem(AUDIT_PAGE_SIZE_KEY)) ||
       AUDIT_DEFAULT_PAGE_SIZE;
-    loadLogs(1, localPageSize);
+    const initialScope = isAdmin() ? 'all' : 'self';
+    setScope(initialScope);
+    loadLogs(1, localPageSize, initialScope);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handlePageChange = (page) => loadLogs(page, pageSize);
+  const handlePageChange = (page) => loadLogs(page, pageSize, effectiveScope);
   const handlePageSizeChange = (size) => {
     localStorage.setItem(AUDIT_PAGE_SIZE_KEY, size + '');
-    loadLogs(1, size);
+    loadLogs(1, size, effectiveScope);
+  };
+  const handleScopeChange = (nextScope) => {
+    if (nextScope === scope) return;
+    setScope(nextScope);
+    loadLogs(1, pageSize, nextScope);
   };
 
   const columns = [
@@ -195,6 +230,20 @@ const AuditTable = () => {
           </Tag>
         ),
     },
+    {
+      title: t('详情'),
+      dataIndex: 'details',
+      width: 100,
+      render: (_, record) => (
+        <Button
+          size='small'
+          theme='borderless'
+          onClick={() => setDetailRecord(record)}
+        >
+          {t('查看详情')}
+        </Button>
+      ),
+    },
   ];
 
   const renderDetails = (record) => {
@@ -255,17 +304,19 @@ const AuditTable = () => {
       allowEmpty
       autoComplete='off'
       layout='vertical'
-      onSubmit={() => loadLogs(1, pageSize)}
+      onSubmit={() => loadLogs(1, pageSize, effectiveScope)}
     >
       <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2'>
-        <Form.Input
-          field='username'
-          prefix={<IconSearch />}
-          placeholder={t('用户名称')}
-          showClear
-          pure
-          size='small'
-        />
+        {effectiveScope !== 'self' && (
+          <Form.Input
+            field='username'
+            prefix={<IconSearch />}
+            placeholder={t('用户名称')}
+            showClear
+            pure
+            size='small'
+          />
+        )}
         <Form.Select
           field='category'
           placeholder={t('类别')}
@@ -298,64 +349,103 @@ const AuditTable = () => {
         />
       </div>
       <div className='flex justify-end mt-2'>
-        <Button type='tertiary' htmlType='submit' size='small' loading={loading}>
+        <Button
+          type='tertiary'
+          htmlType='submit'
+          size='small'
+          loading={loading}
+        >
           {t('查询')}
         </Button>
       </div>
     </Form>
   );
 
+  const scopeSelector =
+    canReadAll && !accessRevoked ? (
+      <div className='flex items-center justify-end gap-2'>
+        <span className='text-xs text-gray-600'>{t('查看范围')}</span>
+        <RadioGroup
+          type='button'
+          value={scope}
+          onChange={(e) => handleScopeChange(e.target.value)}
+        >
+          <Radio value='all'>{t('全部')}</Radio>
+          <Radio value='self'>{t('仅自己')}</Radio>
+        </RadioGroup>
+      </div>
+    ) : null;
+
   return (
-    <CardPro
-      type='type1'
-      descriptionArea={
-        <span className='text-sm text-gray-600'>
-          {t('审计日志记录了登录、安全验证与管理操作，仅管理员可见')}
-        </span>
-      }
-      searchArea={searchArea}
-      paginationArea={createCardProPagination({
-        currentPage: activePage,
-        pageSize: pageSize,
-        total: logCount,
-        onPageChange: handlePageChange,
-        onPageSizeChange: handlePageSizeChange,
-        t: t,
-      })}
-      t={t}
-    >
-      <Card className='!rounded-2xl shadow-sm border-0'>
-        <CardTable
-          columns={columns}
-          dataSource={logs}
-          scroll={{ x: 'max-content' }}
-          rowKey='event_id'
-          loading={loading}
-          expandedRowRender={renderDetails}
-          pagination={{
-            currentPage: activePage,
-            pageSize: pageSize,
-            total: logCount,
-            showSizeChanger: true,
-            pageSizeOptions: [10, 20, 50, 100],
-            onPageChange: handlePageChange,
-            onPageSizeChange: handlePageSizeChange,
-          }}
-          empty={
-            <Empty
-              image={<IllustrationNoResult style={{ width: 150, height: 150 }} />}
-              darkModeImage={
-                <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-              }
-              description={t('暂无审计日志')}
-              style={{ padding: 30 }}
-            />
-          }
-          className='rounded-xl overflow-hidden'
-          size='middle'
-        />
-      </Card>
-    </CardPro>
+    <>
+      <CardPro
+        type='type1'
+        descriptionArea={
+          <div className='flex flex-col gap-1 text-sm text-gray-600'>
+            <span>
+              {t('审计日志记录了登录、安全验证与管理操作，仅管理员可见')}
+            </span>
+            {accessRevoked && (
+              <span className='text-xs text-orange-500'>
+                {t('审计访问已变更，仅显示你的记录')}
+              </span>
+            )}
+          </div>
+        }
+        actionsArea={scopeSelector}
+        searchArea={searchArea}
+        paginationArea={createCardProPagination({
+          currentPage: activePage,
+          pageSize: pageSize,
+          total: logCount,
+          onPageChange: handlePageChange,
+          onPageSizeChange: handlePageSizeChange,
+          t: t,
+        })}
+        t={t}
+      >
+        <Card className='!rounded-2xl shadow-sm border-0'>
+          <CardTable
+            columns={columns}
+            dataSource={logs}
+            scroll={{ x: 'max-content' }}
+            rowKey='event_id'
+            loading={loading}
+            expandedRowRender={renderDetails}
+            pagination={{
+              currentPage: activePage,
+              pageSize: pageSize,
+              total: logCount,
+              showSizeChanger: true,
+              pageSizeOptions: [10, 20, 50, 100],
+              onPageChange: handlePageChange,
+              onPageSizeChange: handlePageSizeChange,
+            }}
+            empty={
+              <Empty
+                image={
+                  <IllustrationNoResult style={{ width: 150, height: 150 }} />
+                }
+                darkModeImage={
+                  <IllustrationNoResultDark
+                    style={{ width: 150, height: 150 }}
+                  />
+                }
+                description={t('暂无审计日志')}
+                style={{ padding: 30 }}
+              />
+            }
+            className='rounded-xl overflow-hidden'
+            size='middle'
+          />
+        </Card>
+      </CardPro>
+      <AuditLogDetailsModal
+        visible={!!detailRecord}
+        record={detailRecord}
+        onCancel={() => setDetailRecord(null)}
+      />
+    </>
   );
 };
 
