@@ -23,6 +23,7 @@ import { RefreshCw } from 'lucide-react';
 import SystemInstancesPanel from '../../components/table/system-info/SystemInstancesPanel';
 import SystemTasksPanel from '../../components/table/system-info/SystemTasksPanel';
 import { useSystemInfoData } from '../../hooks/system-info/useSystemInfoData';
+import NodeSyncPanel from '../../components/table/system-info/NodeSyncPanel';
 
 const SystemInfoPage = () => {
   const data = useSystemInfoData();
@@ -32,14 +33,20 @@ const SystemInfoPage = () => {
     // mt-[60px] 是控制台填充布局的样式钩子(CSS 已将其 margin 归零):
     // 两张卡片平分视口剩余高度,页面整体无外层滚动
     <div className='mt-[60px] px-2 flex flex-col gap-4 system-info-page'>
-      <div className='flex justify-end'>
-        <Button
-          type='tertiary'
-          icon={<RefreshCw size={16} />}
-          loading={data.instancesRefreshing}
-          onClick={() => data.loadInstances(true)}
-          className='bg-blue-500 hover:bg-blue-600'
-        />
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <NodeSyncPanel nodeSync={data.nodeSync} />
+        <div className='flex items-center gap-2'>
+          <Button
+            type='tertiary'
+            icon={<RefreshCw size={16} />}
+            loading={data.instancesRefreshing}
+            onClick={() => {
+              data.loadInstances(true);
+              data.loadNodeSync(false);
+            }}
+            className='bg-blue-500 hover:bg-blue-600'
+          />
+        </div>
       </div>
       <Card className='!rounded-xl table-scroll-card system-info-card instances-card'>
         <SystemInstancesPanel data={data} t={t} />

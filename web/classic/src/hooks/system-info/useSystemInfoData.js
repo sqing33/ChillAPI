@@ -48,6 +48,10 @@ export const useSystemInfoData = () => {
   const [deletingAllStale, setDeletingAllStale] = useState(false);
   const instancesLoadingRef = useRef(false);
 
+  // 节点同步状态
+  const [nodeSync, setNodeSync] = useState(null);
+  const [nodeSyncLoading, setNodeSyncLoading] = useState(false);
+
   // 系统任务
   const [tasks, setTasks] = useState([]);
   const [tasksLoading, setTasksLoading] = useState(true);
@@ -127,6 +131,25 @@ export const useSystemInfoData = () => {
     }
   }, [loadInstances, t]);
 
+  const loadNodeSync = useCallback(
+    async (silent = true) => {
+      try {
+        if (!silent) setNodeSyncLoading(true);
+        const res = await API.get('/api/system-info/sync', {
+          skipErrorHandler: true,
+        });
+        if (res?.data?.success) {
+          setNodeSync(res.data.data || null);
+        }
+      } catch (_) {
+        // 只有超级管理员可读；失败时保持旧值
+      } finally {
+        if (!silent) setNodeSyncLoading(false);
+      }
+    },
+    [],
+  );
+
   const loadTasks = useCallback(
     async (silent = false) => {
       if (tasksLoadingRef.current) return;
@@ -158,13 +181,39 @@ export const useSystemInfoData = () => {
     [t],
   );
 
+  const deleteTaskHistory = useCallback(
+    async (filters = {}) => {
+      try {
+        const params = { scope: 'history' };
+        if (filters.type) params.type = filters.type;
+        if (filters.status) params.status = filters.status;
+        const res = await API.delete('/api/system-task/history', { params });
+        if (res?.data?.success) {
+          const count = res.data.data?.deleted_count ?? 0;
+          showSuccess(t('已清理 {{count}} 条历史系统任务', { count }));
+          await loadTasks(true);
+          return count;
+        }
+        showError(res?.data?.message || t('清理失败'));
+      } catch (_) {
+        // 全局拦截器已提示
+      }
+      return 0;
+    },
+    [loadTasks, t],
+  );
+
   const hasActiveTasks = tasks.some((task) => isActiveTaskStatus(task.status));
 
   useEffect(() => {
     loadInstances();
-    const timer = setInterval(() => loadInstances(true), INSTANCE_POLL_INTERVAL_MS);
+    loadNodeSync(true);
+    const timer = setInterval(() => {
+      loadInstances(true);
+      loadNodeSync(true);
+    }, INSTANCE_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [loadInstances]);
+  }, [loadInstances, loadNodeSync]);
 
   useEffect(() => {
     loadTasks();
@@ -184,6 +233,11 @@ export const useSystemInfoData = () => {
     loadInstances,
     deleteStaleInstance,
     deleteStaleInstances,
+    // 节点同步
+    nodeSync,
+    nodeSyncLoading,
+    loadNodeSync,
+    deleteTaskHistory,
     // 系统任务
     tasks,
     tasksLoading,

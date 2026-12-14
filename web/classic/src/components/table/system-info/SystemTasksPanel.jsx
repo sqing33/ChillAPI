@@ -17,10 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Button,
+  Modal,
   Progress,
+  Select,
   Space,
   Table,
   Tag,
@@ -143,16 +145,49 @@ const buildColumns = (t) => [
 ];
 
 const SystemTasksPanel = ({ data, t }) => {
-  const { tasks, tasksLoading, tasksRefreshing, hasActiveTasks, loadTasks } =
-    data;
+  const {
+    tasks,
+    tasksLoading,
+    tasksRefreshing,
+    hasActiveTasks,
+    loadTasks,
+    deleteTaskHistory,
+  } = data;
+  const [historyType, setHistoryType] = useState('');
+  const [historyStatus, setHistoryStatus] = useState('');
 
   const activeTasks = tasks.filter(
     (task) => task.status === 'pending' || task.status === 'running',
   );
-  const historyTasks = tasks.filter(
+  const historyAll = tasks.filter(
     (task) => task.status !== 'pending' && task.status !== 'running',
   );
+  const historyTasks = historyAll.filter(
+    (task) =>
+      (!historyType || task.type === historyType) &&
+      (!historyStatus || task.status === historyStatus),
+  );
   const columns = buildColumns(t);
+
+  const confirmCleanup = () => {
+    const filterText = [
+      historyType ? `${t('类型')}: ${t(TASK_TYPE_LABELS[historyType] || historyType)}` : '',
+      historyStatus ? `${t('状态')}: ${t(STATUS_TAG[historyStatus]?.label || historyStatus)}` : '',
+    ]
+      .filter(Boolean)
+      .join('，');
+    Modal.confirm({
+      title: t('清理历史系统任务'),
+      content: filterText
+        ? t('确定删除符合筛选条件（{{filter}}）的历史系统任务吗？此操作不可恢复。', { filter: filterText })
+        : t('确定删除全部历史系统任务吗？此操作不可恢复。'),
+      okText: t('清理'),
+      cancelText: t('取消'),
+      okButtonProps: { type: 'danger' },
+      onOk: () =>
+        deleteTaskHistory?.({ type: historyType, status: historyStatus }),
+    });
+  };
 
   return (
     <div className='flex flex-col h-full min-h-0'>
@@ -215,9 +250,48 @@ const SystemTasksPanel = ({ data, t }) => {
                 {t('最近完成或失败的系统任务记录')}
               </div>
             </div>
-            <Tag size='small' shape='circle' color='white'>
-              {historyTasks.length}
-            </Tag>
+            <Space spacing={6}>
+              <Select
+                size='small'
+                style={{ width: 130 }}
+                placeholder={t('任务类型')}
+                value={historyType || undefined}
+                showClear
+                onClear={() => setHistoryType('')}
+                optionList={Object.entries(TASK_TYPE_LABELS).map(
+                  ([value, label]) => ({
+                    value,
+                    label: t(label),
+                  }),
+                )}
+                onChange={(value) => setHistoryType(value || '')}
+              />
+              <Select
+                size='small'
+                style={{ width: 110 }}
+                placeholder={t('任务状态')}
+                value={historyStatus || undefined}
+                showClear
+                onClear={() => setHistoryStatus('')}
+                optionList={[
+                  { value: 'succeeded', label: t('成功') },
+                  { value: 'failed', label: t('失败') },
+                ]}
+                onChange={(value) => setHistoryStatus(value || '')}
+              />
+              <Tag size='small' shape='circle' color='white'>
+                {historyTasks.length}
+              </Tag>
+              {deleteTaskHistory && historyAll.length > 0 && (
+                <Button
+                  size='small'
+                  type='danger'
+                  onClick={confirmCleanup}
+                >
+                  {t('清理历史')}
+                </Button>
+              )}
+            </Space>
           </div>
           <Table
             className='flex-1'
