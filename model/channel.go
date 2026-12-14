@@ -319,9 +319,18 @@ func (channel *Channel) GetNextEnabledKey() (string, int, *types.NewAPIError) {
 		if start < 0 || start >= len(keys) {
 			start = 0
 		}
+		// 本地补丁：轮询只在当前最高优先级层内轮转。
+		inTier := func(idx int) bool {
+			for _, t := range enabledIdx {
+				if t == idx {
+					return true
+				}
+			}
+			return false
+		}
 		for i := range keys {
 			idx := (start + i) % len(keys)
-			if getStatus(idx) == common.ChannelStatusEnabled {
+			if getStatus(idx) == common.ChannelStatusEnabled && inTier(idx) {
 				// update polling index for next call (point to the next position)
 				channel.ChannelInfo.MultiKeyPollingIndex = (idx + 1) % len(keys)
 				return keys[idx], idx, nil

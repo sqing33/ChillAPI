@@ -531,7 +531,8 @@ func GetSelfUserById(id int) (*User, error) {
 		HasPassword bool `gorm:"column:has_password"`
 	}
 	err := DB.Model(&User{}).Select([]string{
-		"id", "username", "display_name", "role", "status", "email",
+		// 本地补丁：头像列（本地上传功能）。
+		"id", "username", "display_name", "avatar", "role", "status", "email",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
@@ -840,6 +841,8 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 	}
 	if err = tx.Model(&current).Omit(
 		"access_token",
+		// 本地补丁：头像只能由 UpdateUserAvatar 写入，资料更新不得覆盖。
+		"avatar",
 		"quota",
 		"used_quota",
 		"request_count",
@@ -1366,6 +1369,10 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	if err := common.ValidateWalletQuota(quota); err != nil {
 		return err
 	}
+	// 本地补丁：无限额度钱包的余额固定不变，充值与退款都是空操作。
+	if isUnlimitedQuotaWallet(id) {
+		return nil
+	}
 	if !db && common.BatchUpdateEnabled {
 		addNewRecord(BatchUpdateTypeUserQuota, id, quota)
 		if cacheErr := cacheIncrUserQuota(id, int64(quota)); cacheErr != nil {
@@ -1405,6 +1412,10 @@ func increaseUserQuota(id int, quota int) (err error) {
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	if quota < 0 {
 		return errors.New("quota cannot be negative")
+	}
+	// 本地补丁：无限额度钱包不扣减余额，消耗照常统计但不限制消耗。
+	if isUnlimitedQuotaWallet(id) {
+		return nil
 	}
 	if !db && common.BatchUpdateEnabled {
 		addNewRecord(BatchUpdateTypeUserQuota, id, -quota)
