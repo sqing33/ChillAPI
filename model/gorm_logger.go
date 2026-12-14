@@ -53,12 +53,18 @@ type sanitizedLogWriter struct {
 }
 
 func (s *sanitizedLogWriter) Printf(format string, args ...any) {
-	if !common.DebugEnabled {
-		for i, arg := range args {
-			if err, ok := arg.(error); ok {
-				args[i] = sanitizeDBError(err)
-			}
+	for i, arg := range args {
+		err, ok := arg.(error)
+		if !ok {
+			continue
 		}
+		if dbErr, ok := errors.AsType[*databaseError](err); ok {
+			err = dbErr.cause
+		}
+		if !common.DebugEnabled {
+			err = sanitizeDBError(err)
+		}
+		args[i] = err
 	}
 	s.delegate.Printf(format, args...)
 }

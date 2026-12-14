@@ -45,7 +45,7 @@ func TestLoadOptionsRestoresUnlimitedGroupsIntoGroupRatio(t *testing.T) {
 	require.NoError(t, ratio_setting.UpdateGroupUnlimitedByJSONString(`{"Free":true}`))
 	require.NoError(t, db.Create(&Option{Key: "GroupRatio", Value: `{"Admin":1,"User":1,"vip":1}`}).Error)
 
-	loadOptionsFromDatabase()
+	LoadOptionsFromDatabase()
 
 	assert.True(t, ratio_setting.ContainsGroupRatio("Free"))
 	assert.True(t, ratio_setting.IsGroupUnlimited("Free"))
@@ -57,7 +57,7 @@ func TestLoadOptionsRestoresUnlimitedGroupsIntoGroupRatio(t *testing.T) {
 
 	// 补齐后再次加载不应重复改写，数据库保持幂等。
 	before := stored.Value
-	loadOptionsFromDatabase()
+	LoadOptionsFromDatabase()
 	require.NoError(t, db.Where(&Option{Key: "GroupRatio"}).First(&stored).Error)
 	assert.Equal(t, before, stored.Value)
 	assert.True(t, ratio_setting.ContainsGroupRatio("Free"))
@@ -71,7 +71,7 @@ func TestLoadOptionsKeepsRemovedUnlimitedGroups(t *testing.T) {
 	require.NoError(t, db.Create(&Option{Key: "GroupRatio", Value: `{"Admin":1,"User":1}`}).Error)
 	require.NoError(t, db.Create(&Option{Key: "group_ratio_setting.group_unlimited", Value: `{}`}).Error)
 
-	loadOptionsFromDatabase()
+	LoadOptionsFromDatabase()
 
 	assert.False(t, ratio_setting.ContainsGroupRatio("Free"))
 	assert.False(t, ratio_setting.IsGroupUnlimited("Free"))
