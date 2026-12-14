@@ -38,6 +38,7 @@ import { useTranslation } from 'react-i18next';
 // 导入子组件
 import UserInfoHeader from './personal/components/UserInfoHeader';
 import AccountManagement from './personal/cards/AccountManagement';
+import LoginSessionsCard from './personal/components/LoginSessionsCard';
 import NotificationSettings from './personal/cards/NotificationSettings';
 import PreferencesSettings from './personal/cards/PreferencesSettings';
 import CheckinCalendar from './personal/cards/CheckinCalendar';
@@ -99,6 +100,8 @@ const PersonalSetting = () => {
     upstreamPricingChangeNotifyEnabled: false,
     acceptUnsetModelRatioModel: false,
     recordIpLog: false,
+    quotaWarningEnabled: true,
+    channelNotifyEnabled: false,
   });
 
   const {
@@ -199,6 +202,12 @@ const PersonalSetting = () => {
         acceptUnsetModelRatioModel:
           settings.accept_unset_model_ratio_model || false,
         recordIpLog: settings.record_ip_log || false,
+        quotaWarningEnabled: settings.quota_warning_enabled !== false,
+        channelNotifyEnabled:
+          settings.channel_notify_enabled !== undefined &&
+          settings.channel_notify_enabled !== null
+            ? settings.channel_notify_enabled === true
+            : Number(userState?.user?.role || 0) >= 100,
       });
     }
   }, [userState?.user?.setting]);
@@ -651,6 +660,7 @@ const PersonalSetting = () => {
   };
 
   const saveNotificationSettings = async () => {
+    const isAdmin = Number(userState?.user?.role || 0) >= 10;
     try {
       const res = await API.put('/api/user/setting', {
         notify_type: notificationSettings.warningType,
@@ -674,6 +684,14 @@ const PersonalSetting = () => {
         accept_unset_model_ratio_model:
           notificationSettings.acceptUnsetModelRatioModel,
         record_ip_log: notificationSettings.recordIpLog,
+        quota_warning_enabled:
+          notificationSettings.quotaWarningEnabled !== false,
+        ...(isAdmin
+          ? {
+              channel_notify_enabled:
+                notificationSettings.channelNotifyEnabled === true,
+            }
+          : {}),
       });
 
       if (res.data.success) {
@@ -750,6 +768,9 @@ const PersonalSetting = () => {
                 onPasskeyRegister={handleRegisterPasskey}
                 onPasskeyDelete={handleRemovePasskey}
               />
+
+              {/* 登录设备 / 会话管理 */}
+              <LoginSessionsCard />
 
               {/* 偏好设置（语言等） */}
               <PreferencesSettings t={t} />

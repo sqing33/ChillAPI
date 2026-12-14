@@ -487,6 +487,19 @@ const NotificationSettings = ({
                   <Radio value='gotify'>{t('Gotify通知')}</Radio>
                 </Form.RadioGroup>
 
+                <Form.Switch
+                  field='quotaWarningEnabled'
+                  label={t('低余额提醒')}
+                  checkedText={t('开')}
+                  uncheckedText={t('关')}
+                  onChange={(value) =>
+                    handleFormChange('quotaWarningEnabled', value)
+                  }
+                  extraText={t(
+                    '当钱包或订阅剩余额度低于提醒阈值时，通过所选通知方式提醒一次',
+                  )}
+                />
+
                 <Form.AutoComplete
                   field='warningThreshold'
                   label={
@@ -523,6 +536,21 @@ const NotificationSettings = ({
                     },
                   ]}
                 />
+
+                {isAdminOrRoot && (
+                  <Form.Switch
+                    field='channelNotifyEnabled'
+                    label={t('渠道通知')}
+                    checkedText={t('开')}
+                    uncheckedText={t('关')}
+                    onChange={(value) =>
+                      handleFormChange('channelNotifyEnabled', value)
+                    }
+                    extraText={t(
+                      '仅管理员可用。当渠道被自动禁用或启用，或全部渠道测试完成时发送通知。',
+                    )}
+                  />
+                )}
 
                 {isAdminOrRoot && (
                   <Form.Switch

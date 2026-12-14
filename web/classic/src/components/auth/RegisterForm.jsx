@@ -58,6 +58,7 @@ import {
   onLinuxDOOAuthClicked,
   onOIDCClicked,
 } from '../../helpers';
+import PasswordStrength from './PasswordStrength';
 import OIDCIcon from '../common/logo/OIDCIcon';
 import LinuxDoIcon from '../common/logo/LinuxDoIcon';
 import WeChatIcon from '../common/logo/WeChatIcon';
@@ -587,12 +588,14 @@ const RegisterForm = () => {
                 <Form.Input
                   field='password'
                   label={t('密码')}
-                  placeholder={t('输入密码，最短 8 位，最长 20 位')}
+                  placeholder={t('输入密码，最短 8 位，最长 128 位')}
                   name='password'
                   mode='password'
                   onChange={(value) => handleChange('password', value)}
                   prefix={<IconLock />}
                 />
+
+                <PasswordStrength value={password} />
 
                 <Form.Input
                   field='password2'
