@@ -313,6 +313,7 @@ const EditChannelModal = (props) => {
   const [originModelOptions, setOriginModelOptions] = useState([]);
   const [modelOptions, setModelOptions] = useState([]);
   const [taskPluginOptions, setTaskPluginOptions] = useState([]);
+  const [pluginConfig, setPluginConfig] = useState({});
   const [groupOptions, setGroupOptions] = useState([]);
   const [basicModels, setBasicModels] = useState([]);
   const [fullModels, setFullModels] = useState([]);
@@ -1022,6 +1023,12 @@ const EditChannelModal = (props) => {
           data.advanced_custom = parsedSettings.advanced_custom
             ? JSON.stringify(parsedSettings.advanced_custom, null, 2)
             : '';
+          setPluginConfig(
+            parsedSettings.plugin_config &&
+              typeof parsedSettings.plugin_config === 'object'
+              ? parsedSettings.plugin_config
+              : {},
+          );
         } catch (error) {
           console.error('解析渠道设置失败:', error);
           data.force_format = false;
@@ -1035,6 +1042,7 @@ const EditChannelModal = (props) => {
           data.system_prompt_override = false;
           data.task_plugin_key = '';
           data.advanced_custom = '';
+          setPluginConfig({});
         }
       } else {
         data.force_format = false;
@@ -1048,6 +1056,7 @@ const EditChannelModal = (props) => {
         data.system_prompt_override = false;
         data.task_plugin_key = '';
         data.advanced_custom = '';
+        setPluginConfig({});
       }
 
       if (data.settings) {
@@ -2072,6 +2081,13 @@ const EditChannelModal = (props) => {
         return;
       }
       channelExtraSettings.task_plugin_key = taskPluginKey;
+      if (pluginConfig && Object.keys(pluginConfig).length > 0) {
+        channelExtraSettings.plugin_config = pluginConfig;
+      } else {
+        delete channelExtraSettings.plugin_config;
+      }
+    } else {
+      delete channelExtraSettings.plugin_config;
     }
     if (localInputs.type === 58) {
       const rawAdvanced = (localInputs.advanced_custom || '').trim();
@@ -3599,6 +3615,214 @@ const EditChannelModal = (props) => {
                           }
                         />
                       )}
+
+                      {inputs.type === TASK_PLUGIN_CHANNEL_TYPE &&
+                        selectedTaskPlugin?.channelConfig?.properties &&
+                        Object.keys(selectedTaskPlugin.channelConfig.properties)
+                          .length > 0 && (
+                          <div className='mb-4 rounded-lg border border-gray-200 p-3'>
+                            <div className='mb-2 text-sm font-medium'>
+                              {t('插件渠道配置')}
+                            </div>
+                            <div className='flex flex-col gap-3'>
+                              {Object.entries(
+                                selectedTaskPlugin.channelConfig.properties,
+                              )
+                                .filter(([fieldName, field]) => {
+                                  if (!field?.visibleWhen) return true;
+                                  return Object.entries(
+                                    field.visibleWhen,
+                                  ).every(([dep, allowed]) => {
+                                    const current =
+                                      pluginConfig[dep] ?? field?.default;
+                                    return (
+                                      Array.isArray(allowed) &&
+                                      allowed.includes(current)
+                                    );
+                                  });
+                                })
+                                .map(([fieldName, field]) => {
+                                  const titleSource =
+                                    field?.title ?? fieldName;
+                                  const fieldTitle =
+                                    typeof titleSource === 'string'
+                                      ? titleSource
+                                      : titleSource?.zh ||
+                                        titleSource?.en ||
+                                        fieldName;
+                                  const descSource = field?.description;
+                                  const fieldDesc =
+                                    typeof descSource === 'string'
+                                      ? descSource
+                                      : descSource?.zh || descSource?.en || '';
+                                  const value =
+                                    pluginConfig[fieldName] !== undefined
+                                      ? pluginConfig[fieldName]
+                                      : field?.default;
+                                  const setValue = (val) =>
+                                    setPluginConfig((prev) => ({
+                                      ...prev,
+                                      [fieldName]: val,
+                                    }));
+                                  if (field?.type === 'boolean') {
+                                    return (
+                                      <div key={fieldName}>
+                                        <Form.Switch
+                                          label={fieldTitle}
+                                          extraText={fieldDesc || undefined}
+                                          checked={!!value}
+                                          onChange={setValue}
+                                        />
+                                      </div>
+                                    );
+                                  }
+                                  if (
+                                    field?.type === 'number' ||
+                                    field?.type === 'integer'
+                                  ) {
+                                    return (
+                                      <Form.InputNumber
+                                        key={fieldName}
+                                        label={fieldTitle}
+                                        extraText={fieldDesc || undefined}
+                                        value={
+                                          typeof value === 'number'
+                                            ? value
+                                            : undefined
+                                        }
+                                        min={field?.minimum}
+                                        max={field?.maximum}
+                                        precision={
+                                          field?.type === 'integer'
+                                            ? 0
+                                            : undefined
+                                        }
+                                        onChange={(val) =>
+                                          setValue(
+                                            val === '' || val === undefined
+                                              ? undefined
+                                              : Number(val),
+                                          )
+                                        }
+                                        style={{ width: '100%' }}
+                                      />
+                                    );
+                                  }
+                                  if (
+                                    field?.type === 'string' &&
+                                    Array.isArray(field?.enum) &&
+                                    field.enum.length > 0
+                                  ) {
+                                    return (
+                                      <Form.Select
+                                        key={fieldName}
+                                        label={fieldTitle}
+                                        extraText={fieldDesc || undefined}
+                                        value={
+                                          value === undefined
+                                            ? undefined
+                                            : String(value)
+                                        }
+                                        optionList={field.enum.map(
+                                          (option, index) => ({
+                                            value: String(option),
+                                            label:
+                                              (Array.isArray(
+                                                field.enumTitles,
+                                              ) &&
+                                                (typeof field.enumTitles[
+                                                  index
+                                                ] === 'string'
+                                                  ? field.enumTitles[index]
+                                                  : field.enumTitles[index]
+                                                        ?.zh ||
+                                                    field.enumTitles[index]
+                                                      ?.en)) ||
+                                              String(option),
+                                          }),
+                                        )}
+                                        onChange={setValue}
+                                        style={{ width: '100%' }}
+                                      />
+                                    );
+                                  }
+                                  if (
+                                    field?.type === 'string' &&
+                                    !['array', 'object'].includes(field?.type)
+                                  ) {
+                                    const multiline = [
+                                      'textarea',
+                                      'json',
+                                      'keywords',
+                                      'regex',
+                                    ].includes(field?.format);
+                                    const stringValue =
+                                      value === undefined || value === null
+                                        ? ''
+                                        : String(value);
+                                    if (multiline) {
+                                      return (
+                                        <Form.TextArea
+                                          key={fieldName}
+                                          label={fieldTitle}
+                                          extraText={
+                                            fieldDesc || undefined
+                                          }
+                                          value={stringValue}
+                                          rows={3}
+                                          autosize
+                                          onChange={setValue}
+                                        />
+                                      );
+                                    }
+                                    return (
+                                      <Form.Input
+                                        key={fieldName}
+                                        label={fieldTitle}
+                                        extraText={
+                                          fieldDesc || undefined
+                                        }
+                                        type={
+                                          field?.format === 'password'
+                                            ? 'password'
+                                            : undefined
+                                        }
+                                        value={stringValue}
+                                        onChange={setValue}
+                                      />
+                                    );
+                                  }
+                                  const jsonText =
+                                    value === undefined
+                                      ? ''
+                                      : JSON.stringify(value, null, 2);
+                                  return (
+                                    <Form.TextArea
+                                      key={fieldName}
+                                      label={fieldTitle}
+                                      extraText={
+                                        fieldDesc || undefined
+                                      }
+                                      defaultValue={jsonText}
+                                      rows={3}
+                                      autosize
+                                      onChange={(text) => {
+                                        try {
+                                          setValue(
+                                            text.trim() === ''
+                                              ? undefined
+                                              : JSON.parse(text),
+                                          );
+                                        } catch (error) {
+                                          // 输入过程中允许暂时不是合法 JSON
+                                        }
+                                      }}
+                                    />
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
 
                       {inputs.type === 58 && (
                         <div className='mb-4'>
