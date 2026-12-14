@@ -62,7 +62,7 @@ var accessTokenExemptRoutes = []string{
 	"POST /api/stripe/webhook",
 	"POST /api/creem/webhook",
 	"POST /api/waffo/webhook",
-	"POST /api/waffo-pancake/webhook/:env",
+	// Waffo Pancake 按既定决定保持关闭，不注册 /api/waffo-pancake/webhook/:env。
 	"GET /api/user/epay/notify",
 	"POST /api/user/epay/notify",
 	"GET /api/subscription/epay/notify",
