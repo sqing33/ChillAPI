@@ -40,6 +40,7 @@ import {
 import { formatThroughput } from '../../performance/format';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { CircleAlert, Route, Sparkles } from 'lucide-react';
+import { getRequestPluginNames } from './components/RequestPluginRecord';
 
 function formatRatio(ratio) {
   if (ratio === undefined || ratio === null) {
@@ -304,12 +305,30 @@ function renderModelName(record, copyText, t) {
     other?.is_model_mapped &&
     other?.upstream_model_name &&
     other?.upstream_model_name !== '';
+  const pluginNames = getRequestPluginNames(
+    other?.request_plugins,
+    typeof navigator !== 'undefined' ? navigator.language : 'zh-CN',
+  );
+  const pluginMarker = pluginNames.length ? (
+    <Tooltip
+      content={t('请求处理：{{names}}', { names: pluginNames.join(', ') })}
+    >
+      <Tag color='blue' size='small' shape='circle'>
+        {t('已处理')}
+      </Tag>
+    </Tooltip>
+  ) : null;
   if (!modelMapped) {
-    return renderModelTag(record.model_name, {
-      onClick: (event) => {
-        copyText(event, record.model_name).then((r) => {});
-      },
-    });
+    return (
+      <div className='inline-flex flex-wrap items-center gap-1'>
+        {renderModelTag(record.model_name, {
+          onClick: (event) => {
+            copyText(event, record.model_name).then((r) => {});
+          },
+        })}
+        {pluginMarker}
+      </div>
+    );
   } else {
     return (
       <>
@@ -355,6 +374,7 @@ function renderModelName(record, copyText, t) {
               ),
             })}
           </Popover>
+          {pluginMarker}
         </Space>
       </>
     );

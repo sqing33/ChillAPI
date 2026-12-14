@@ -43,6 +43,7 @@ import { ITEMS_PER_PAGE } from '../../constants';
 import { useAutoRefresh } from '../common/useAutoRefresh';
 import { useAutoRefreshSetting } from '../common/useAutoRefreshSetting';
 import ParamOverrideEntry from '../../components/table/usage-logs/components/ParamOverrideEntry';
+import RequestPluginRecord from '../../components/table/usage-logs/components/RequestPluginRecord';
 
 // 每页条数的持久化键。与 /channel 共用同一个 key（两者的默认值与选项集相同），
 // 表现为「共享每页条数偏好」。
@@ -861,6 +862,29 @@ export const useLogsData = ({
             value: operatorValue,
           });
         }
+      }
+      if (
+        Array.isArray(other?.request_plugins) &&
+        other.request_plugins.length > 0
+      ) {
+        expandDataLocal.push({
+          key: t('请求插件处理记录'),
+          value: <RequestPluginRecord items={other.request_plugins} />,
+        });
+      }
+      if (
+        isAdminUser &&
+        Array.isArray(other?.admin_info?.request_plugins) &&
+        other.admin_info.request_plugins.length > 0
+      ) {
+        expandDataLocal.push({
+          key: t('请求插件执行步骤'),
+          value: (
+            <RequestPluginRecord
+              items={other.admin_info.request_plugins}
+            />
+          ),
+        });
       }
       expandDatesLocal[logs[i].key] = expandDataLocal;
     }

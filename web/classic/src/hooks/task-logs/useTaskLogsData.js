@@ -48,6 +48,7 @@ export const useTaskLogsData = () => {
     PROGRESS: 'progress',
     FAIL_REASON: 'fail_reason',
     RESULT_URL: 'result_url',
+    ARTIFACTS: 'artifacts',
   };
 
   // Basic state
@@ -75,6 +76,10 @@ export const useTaskLogsData = () => {
   // Audio preview modal state
   const [isAudioModalOpen, setIsAudioModalOpen] = useState(false);
   const [audioClips, setAudioClips] = useState([]);
+
+  // Artifacts preview modal state
+  const [isArtifactsModalOpen, setIsArtifactsModalOpen] = useState(false);
+  const [artifactsTaskId, setArtifactsTaskId] = useState('');
 
   // User info modal state
   const [showUserInfo, setShowUserInfoModal] = useState(false);
@@ -140,6 +145,7 @@ export const useTaskLogsData = () => {
       [COLUMN_KEYS.PROGRESS]: true,
       [COLUMN_KEYS.FAIL_REASON]: true,
       [COLUMN_KEYS.RESULT_URL]: true,
+      [COLUMN_KEYS.ARTIFACTS]: true,
     };
   };
 
@@ -287,6 +293,11 @@ export const useTaskLogsData = () => {
     setIsAudioModalOpen(true);
   };
 
+  const openArtifactsModal = (taskId) => {
+    setArtifactsTaskId(taskId || '');
+    setIsArtifactsModalOpen(true);
+  };
+
   // User info function
   const showUserInfoFunc = async (userId) => {
     if (!isAdminUser) {
@@ -333,6 +344,12 @@ export const useTaskLogsData = () => {
     isAudioModalOpen,
     setIsAudioModalOpen,
     audioClips,
+
+    // Artifacts preview modal
+    isArtifactsModalOpen,
+    setIsArtifactsModalOpen,
+    artifactsTaskId,
+    openArtifactsModal,
 
     // Form state
     formApi,

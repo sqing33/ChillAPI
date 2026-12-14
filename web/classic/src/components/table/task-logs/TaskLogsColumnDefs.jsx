@@ -223,6 +223,7 @@ export const getTaskLogsColumns = ({
   isAdminUser,
   openVideoModal,
   openAudioModal,
+  openArtifactsModal,
 }) => {
   return [
     {
@@ -360,6 +361,38 @@ export const getTaskLogsColumns = ({
               />
             )}
           </div>
+        );
+      },
+    },
+    {
+      key: COLUMN_KEYS.ARTIFACTS,
+      title: t('产物'),
+      dataIndex: 'task_id',
+      width: 120,
+      render: (taskId, record) => {
+        if (record.status !== 'SUCCESS') {
+          return <span className='text-gray-400'>—</span>;
+        }
+        if (record.result_discarded) {
+          return (
+            <Tooltip content={t('结果已返回给调用方，未保存为产物')}>
+              <span className='cursor-help text-xs text-[var(--semi-color-text-2)]'>
+                {t('未保留')}
+              </span>
+            </Tooltip>
+          );
+        }
+        if (!taskId) return <span className='text-gray-400'>—</span>;
+        return (
+          <a
+            href='#'
+            onClick={(e) => {
+              e.preventDefault();
+              openArtifactsModal?.(taskId);
+            }}
+          >
+            {t('查看产物')}
+          </a>
         );
       },
     },
