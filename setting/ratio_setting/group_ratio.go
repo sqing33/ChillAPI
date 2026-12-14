@@ -103,8 +103,21 @@ func GetGroupRatioCopy() map[string]float64 {
 	return groupRatioMap.ReadAll()
 }
 
+// lookupGroupRatio resolves a group's ratio. 本地默认分组名是 common.DefaultUserGroup，
+// 上游代码与测试仍沿用 default 作为默认分组名，这里把 default 当作本地默认分组的别名，
+// 让合并进来的上游逻辑与测试无需改名即可工作。
+func lookupGroupRatio(name string) (float64, bool) {
+	if ratio, ok := groupRatioMap.Get(name); ok {
+		return ratio, true
+	}
+	if name == "default" {
+		return groupRatioMap.Get(common.DefaultUserGroup)
+	}
+	return 0, false
+}
+
 func ContainsGroupRatio(name string) bool {
-	_, ok := groupRatioMap.Get(name)
+	_, ok := lookupGroupRatio(name)
 	return ok
 }
 
@@ -117,7 +130,7 @@ func UpdateGroupRatioByJSONString(jsonStr string) error {
 }
 
 func GetGroupRatio(name string) float64 {
-	ratio, ok := groupRatioMap.Get(name)
+	ratio, ok := lookupGroupRatio(name)
 	if !ok {
 		common.SysLog(common.LogText("group ratio not found: %s", name))
 		return 1
