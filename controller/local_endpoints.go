@@ -144,7 +144,12 @@ func GetUserTokenQuotaDates(c *gin.Context) {
 }
 
 func GenerateAccessToken(c *gin.Context) {
-	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenGenerate}) == nil {
+	proofContext, err := common.Marshal(service.AccessTokenLegacyGenerateContext{Legacy: true})
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenGenerate, Context: proofContext}) == nil {
 		return
 	}
 	id := c.GetInt("id")
@@ -180,7 +185,12 @@ func GetAccessTokenStatus(c *gin.Context) {
 }
 
 func RevokeAccessToken(c *gin.Context) {
-	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenRevoke}) == nil {
+	proofContext, err := common.Marshal(service.AccessTokenRevokeContext{Legacy: true})
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	if middleware.RequireSecurityProof(c, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenRevoke, Context: proofContext}) == nil {
 		return
 	}
 	ref, err := model.RevokeUserAccessToken(c.GetInt("id"))

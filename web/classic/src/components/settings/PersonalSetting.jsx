@@ -211,6 +211,7 @@ const PersonalSetting = () => {
     try {
       await requireSelfServiceProof({
         scope: 'access_token.generate',
+        context: { legacy: true },
         title: t('生成访问令牌'),
         onSuccess: async (proof) => {
           const res = await API.post(

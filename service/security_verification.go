@@ -110,6 +110,12 @@ type AccessTokenGenerateContext struct {
 	ExpiresAt int64    `json:"expires_at"`
 }
 
+// AccessTokenLegacyGenerateContext binds a creation proof to the legacy
+// single-token grant, which carries no scopes or expiry.
+type AccessTokenLegacyGenerateContext struct {
+	Legacy bool `json:"legacy"`
+}
+
 // AccessTokenUpdateContext binds a grant change to one token and the exact new
 // grant, compared as a sorted, de-duplicated set.
 type AccessTokenUpdateContext struct {
@@ -227,17 +233,27 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 		}
 		normalized = context
 	case VerificationScopeAccessTokenGenerate:
-		var context AccessTokenGenerateContext
-		if len(fields) != 2 || fields["scopes"] == nil || fields["expires_at"] == nil ||
-			common.Unmarshal(operation.Context, &context) != nil || context.ExpiresAt < 0 {
-			return VerificationBinding{}, ErrVerificationContextInvalid
+		// Exactly one grant form: a scoped grant {"scopes": [...], "expires_at": n}
+		// or the legacy single token {"legacy": true}.
+		if len(fields) == 1 && fields["legacy"] != nil {
+			var context AccessTokenLegacyGenerateContext
+			if common.Unmarshal(operation.Context, &context) != nil || !context.Legacy {
+				return VerificationBinding{}, ErrVerificationContextInvalid
+			}
+			normalized = context
+		} else {
+			var context AccessTokenGenerateContext
+			if len(fields) != 2 || fields["scopes"] == nil || fields["expires_at"] == nil ||
+				common.Unmarshal(operation.Context, &context) != nil || context.ExpiresAt < 0 {
+				return VerificationBinding{}, ErrVerificationContextInvalid
+			}
+			scopes, ok := NormalizeAccessTokenScopeList(context.Scopes)
+			if !ok {
+				return VerificationBinding{}, ErrVerificationContextInvalid
+			}
+			context.Scopes = scopes
+			normalized = context
 		}
-		scopes, ok := NormalizeAccessTokenScopeList(context.Scopes)
-		if !ok {
-			return VerificationBinding{}, ErrVerificationContextInvalid
-		}
-		context.Scopes = scopes
-		normalized = context
 	case VerificationScopeAccessTokenUpdate:
 		var context AccessTokenUpdateContext
 		if len(fields) != 2 || common.Unmarshal(operation.Context, &context) != nil || context.TokenID <= 0 {

@@ -162,6 +162,8 @@ func accessTokenMutationEndpoints(tokenID int) []accessTokenEndpoint {
 		{"update", "PATCH", fmt.Sprintf("/api/user/access_tokens/%d", tokenID), `{"name":"ci","scopes":["usage:read"]}`, service.VerificationScopeAccessTokenUpdate, []byte(fmt.Sprintf(`{"token_id":%d,"scopes":["usage:read"]}`, tokenID)), withAccessTokenID(UpdateAccessToken, tokenID)},
 		{"delete", "DELETE", fmt.Sprintf("/api/user/access_tokens/%d", tokenID), "", service.VerificationScopeAccessTokenRevoke, []byte(fmt.Sprintf(`{"token_id":%d}`, tokenID)), withAccessTokenID(DeleteAccessToken, tokenID)},
 		{"legacy", "DELETE", "/api/user/access_tokens/legacy", "", service.VerificationScopeAccessTokenRevoke, []byte(`{"legacy":true}`), RevokeLegacyAccessToken},
+		{"legacy generate", "POST", "/api/user/token", "", service.VerificationScopeAccessTokenGenerate, []byte(`{"legacy":true}`), GenerateAccessToken},
+		{"legacy revoke", "DELETE", "/api/user/token", "", service.VerificationScopeAccessTokenRevoke, []byte(`{"legacy":true}`), RevokeAccessToken},
 	}
 }
 
@@ -352,6 +354,72 @@ func TestSecurityEnrollmentAccessTokenLifecycleConsumesProofs(t *testing.T) {
 	for _, secret := range append(created, "previous-token", proof, legacyProof) {
 		assert.NotContains(t, string(encoded), secret)
 	}
+}
+
+// The classic settings page keeps the legacy single access token alongside
+// scoped tokens: it verifies with {"legacy":true} for both generation and
+// revocation, so both old endpoints must consume exactly that context.
+func TestSecurityEnrollmentLegacyAccessTokenRequiresLegacyContext(t *testing.T) {
+	user, identity := setupSecurityEnrollmentTest(t)
+	require.NoError(t, model.DB.Model(user).Update("access_token", "previous-token").Error)
+	_, scoped := createScopedAccessToken(t, user.Id, 0, "profile:read")
+
+	// /api/verify binds {"legacy":true} for the classic generate call.
+	generateProof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+		Scope: service.VerificationScopeAccessTokenGenerate, Context: []byte(`{"legacy":true}`), Method: "password", Password: "enrollment-password",
+	})
+	require.NoError(t, err)
+	scopedProof := issueAccessTokenGenerateProof(t, identity, 0, "profile:read")
+	response := securityEnrollmentRequest("POST", "/api/user/token", "", scopedProof, identity, GenerateAccessToken)
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.Contains(t, response.Body.String(), `"code":"SECURITY_PROOF_CONTEXT_MISMATCH"`)
+	legacyUser, err := model.ValidateAccessToken("previous-token")
+	require.NoError(t, err)
+	require.NotNil(t, legacyUser, "a mismatched proof must not replace the legacy token")
+
+	response = securityEnrollmentRequest("POST", "/api/user/token", "", generateProof.ProofToken, identity, GenerateAccessToken)
+	body := decodeSecurityEnrollmentResponse(t, response)
+	require.True(t, body.Success, body.Message)
+	var key string
+	require.NoError(t, common.Unmarshal(body.Data, &key))
+	require.NotEmpty(t, key)
+	stored, err := model.ValidateAccessToken(key)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Equal(t, user.Id, stored.Id)
+
+	// The legacy proof is single-use and cannot mint a scoped token.
+	response = securityEnrollmentRequest("POST", "/api/user/token", "", generateProof.ProofToken, identity, GenerateAccessToken)
+	assert.Contains(t, response.Body.String(), `"code":"SECURITY_PROOF_CONSUMED"`)
+	legacyProof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenGenerate, Context: []byte(`{"legacy":true}`)}, "password")
+	response = securityEnrollmentRequest("POST", "/api/user/access_tokens", `{"name":"ci","scopes":["profile:read"],"expires_at":0}`, legacyProof, identity, CreateAccessToken)
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.Contains(t, response.Body.String(), `"code":"SECURITY_PROOF_CONTEXT_MISMATCH"`)
+
+	// A proof bound to a scoped token cannot revoke the legacy token.
+	revokeScopedProof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAccessTokenRevoke, Context: []byte(fmt.Sprintf(`{"token_id":%d}`, scoped.Id))}, "password")
+	response = securityEnrollmentRequest("DELETE", "/api/user/token", "", revokeScopedProof, identity, RevokeAccessToken)
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.Contains(t, response.Body.String(), `"code":"SECURITY_PROOF_CONTEXT_MISMATCH"`)
+
+	revokeProof, err := service.VerifySecurityInput(identity, service.VerificationInput{
+		Scope: service.VerificationScopeAccessTokenRevoke, Context: []byte(`{"legacy":true}`), Method: "password", Password: "enrollment-password",
+	})
+	require.NoError(t, err)
+	response = securityEnrollmentRequest("DELETE", "/api/user/token", "", revokeProof.ProofToken, identity, RevokeAccessToken)
+	body = decodeSecurityEnrollmentResponse(t, response)
+	require.True(t, body.Success, body.Message)
+	stored, err = model.ValidateAccessToken(key)
+	require.NoError(t, err)
+	assert.Nil(t, stored)
+
+	var audits []model.AuditLog
+	require.NoError(t, model.LOG_DB.Order("id").Find(&audits).Error)
+	actions := make([]string, 0, len(audits))
+	for _, audit := range audits {
+		actions = append(actions, audit.Action)
+	}
+	assert.Equal(t, []string{"access_token.generate", "access_token.revoke"}, actions)
 }
 
 func TestSecurityEnrollmentAccessTokenRejectsInvalidProofs(t *testing.T) {
@@ -771,6 +839,10 @@ func TestSecurityEnrollmentOperationContext(t *testing.T) {
 		{"generate access token without grant", "access_token.generate", `{}`, service.ErrVerificationContextInvalid},
 		{"generate access token empty grant", "access_token.generate", `{"scopes":[],"expires_at":0}`, service.ErrVerificationContextInvalid},
 		{"generate access token negative expiry", "access_token.generate", `{"scopes":["profile:read"],"expires_at":-1}`, service.ErrVerificationContextInvalid},
+		{"generate legacy access token", "access_token.generate", `{"legacy":true}`, nil},
+		{"generate legacy access token false", "access_token.generate", `{"legacy":false}`, service.ErrVerificationContextInvalid},
+		{"generate legacy access token with grant", "access_token.generate", `{"legacy":true,"scopes":["profile:read"],"expires_at":0}`, service.ErrVerificationContextInvalid},
+		{"generate grant with legacy", "access_token.generate", `{"scopes":["profile:read"],"expires_at":0,"legacy":true}`, service.ErrVerificationContextInvalid},
 		{"update access token", "access_token.update", `{"token_id":3,"scopes":["profile:read"]}`, nil},
 		{"update access token without target", "access_token.update", `{"scopes":["profile:read"]}`, service.ErrVerificationContextInvalid},
 		{"update access token without grant", "access_token.update", `{"token_id":3}`, service.ErrVerificationContextInvalid},
