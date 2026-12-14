@@ -46,6 +46,7 @@ import {
   Col,
   Row,
   InputNumber,
+  Select,
 } from '@douyinfe/semi-ui';
 import {
   IconCreditCard,
@@ -68,6 +69,10 @@ const EditTokenModal = (props) => {
   const [models, setModels] = useState([]);
   const [groups, setGroups] = useState([]);
   const [tokenGroups, setTokenGroups] = useState([]);
+  const [autoGroupCatalog, setAutoGroupCatalog] = useState([]);
+  const [maxAutoGroups, setMaxAutoGroups] = useState(5);
+  const [autoGroupsMode, setAutoGroupsMode] = useState('inherit');
+  const [autoGroups, setAutoGroups] = useState([]);
   const [showQuotaInput, setShowQuotaInput] = useState(false);
   const isEdit = props.editingToken.id !== undefined;
 
@@ -163,6 +168,24 @@ const EditTokenModal = (props) => {
   };
 
   // 标签目录：用户给令牌打的标签，与上面的「令牌分组」无关
+  const loadAutoGroupOptions = async () => {
+    try {
+      const res = await API.get('/api/token/auto-groups', {
+        skipErrorHandler: true,
+      });
+      if (res?.data?.success) {
+        const groupsData = res.data.data?.groups;
+        setAutoGroupCatalog(Array.isArray(groupsData) ? groupsData : []);
+        const limit = Number(res.data.data?.max_count);
+        if (Number.isInteger(limit) && limit > 0) {
+          setMaxAutoGroups(limit);
+        }
+      }
+    } catch (_) {
+      // 自动分组选项加载失败不阻塞令牌编辑
+    }
+  };
+
   const loadTokenGroups = async () => {
     try {
       const res = await API.get('/api/token_group/');
@@ -196,6 +219,13 @@ const EditTokenModal = (props) => {
       data.remain_amount = Number(
         quotaToDisplayAmount(data.remain_quota || 0).toFixed(6),
       );
+      if (data.auto_groups && data.auto_groups.length > 0) {
+        setAutoGroupsMode('custom');
+        setAutoGroups(data.auto_groups);
+      } else {
+        setAutoGroupsMode('inherit');
+        setAutoGroups([]);
+      }
       if (formApiRef.current) {
         formApiRef.current.setValues({ ...getInitValues(), ...data });
       }
@@ -214,6 +244,11 @@ const EditTokenModal = (props) => {
     loadModels();
     loadGroups();
     loadTokenGroups();
+    loadAutoGroupOptions();
+    if (!isEdit) {
+      setAutoGroupsMode('inherit');
+      setAutoGroups([]);
+    }
   }, [props.editingToken.id]);
 
   useEffect(() => {
@@ -244,6 +279,12 @@ const EditTokenModal = (props) => {
     setLoading(true);
     if (isEdit) {
       let { tokenCount: _tc, ...localInputs } = values;
+      localInputs.auto_groups =
+        localInputs.group === 'auto' &&
+        autoGroupsMode === 'custom' &&
+        autoGroups.length > 0
+          ? autoGroups
+          : null;
       localInputs.remain_quota = localInputs.unlimited_quota
         ? 0
         : displayAmountToQuota(localInputs.remain_amount);
@@ -280,6 +321,12 @@ const EditTokenModal = (props) => {
       let successCount = 0;
       for (let i = 0; i < count; i++) {
         let { tokenCount: _tc, ...localInputs } = values;
+        localInputs.auto_groups =
+          localInputs.group === 'auto' &&
+          autoGroupsMode === 'custom' &&
+          autoGroups.length > 0
+            ? autoGroups
+            : null;
         const baseName =
           values.name.trim() === '' ? 'default' : values.name.trim();
         if (i !== 0 || values.name.trim() === '') {
@@ -446,6 +493,128 @@ const EditTokenModal = (props) => {
                       showClear
                       style={{ width: '100%' }}
                     />
+                  </Col>
+                  <Col
+                    span={24}
+                    style={{
+                      display: values.group === 'auto' ? 'block' : 'none',
+                    }}
+                  >
+                    <div className='mb-1 text-sm font-medium'>
+                      {t('自动分组顺序')}
+                    </div>
+                    <Select
+                      value={autoGroupsMode}
+                      style={{ width: '100%' }}
+                      optionList={[
+                        {
+                          value: 'inherit',
+                          label: t('继承全局自动分组顺序'),
+                        },
+                        { value: 'custom', label: t('自定义顺序') },
+                      ]}
+                      onChange={(value) => {
+                        setAutoGroupsMode(value);
+                        if (value === 'inherit') setAutoGroups([]);
+                      }}
+                    />
+                    {autoGroupsMode === 'inherit' ? (
+                      <div className='mt-1 text-xs text-gray-500'>
+                        {autoGroupCatalog.length > 0
+                          ? `${t('当前全局顺序')}：${autoGroupCatalog.join(' → ')}`
+                          : t('未设置全局自动分组顺序')}
+                      </div>
+                    ) : (
+                      <div className='mt-2 flex flex-col gap-2'>
+                        <Select
+                          value={undefined}
+                          placeholder={
+                            autoGroups.length >= maxAutoGroups
+                              ? t('最多选择 {{max}} 个分组', {
+                                  max: maxAutoGroups,
+                                })
+                              : t('添加自动分组')
+                          }
+                          disabled={autoGroups.length >= maxAutoGroups}
+                          style={{ width: '100%' }}
+                          optionList={groups
+                            .filter(
+                              (option) =>
+                                option.value !== 'auto' &&
+                                !autoGroups.includes(option.value),
+                            )
+                            .map((option) => ({
+                              value: option.value,
+                              label: option.label,
+                            }))}
+                          filter
+                          onChange={(value) => {
+                            if (!value || autoGroups.includes(value)) return;
+                            if (autoGroups.length >= maxAutoGroups) return;
+                            setAutoGroups([...autoGroups, value]);
+                          }}
+                        />
+                        <div className='text-xs text-gray-500'>
+                          {t('已选择 {{count}} / {{max}} 个分组', {
+                            count: autoGroups.length,
+                            max: maxAutoGroups,
+                          })}
+                        </div>
+                        {autoGroups.map((group, index) => (
+                          <div
+                            key={group}
+                            className='flex items-center justify-between rounded border px-2 py-1 text-sm'
+                          >
+                            <span>
+                              {index + 1}. {group}
+                            </span>
+                            <Space spacing={4}>
+                              <Button
+                                size='small'
+                                type='tertiary'
+                                disabled={index === 0}
+                                onClick={() => {
+                                  const next = [...autoGroups];
+                                  [next[index - 1], next[index]] = [
+                                    next[index],
+                                    next[index - 1],
+                                  ];
+                                  setAutoGroups(next);
+                                }}
+                              >
+                                {t('上移')}
+                              </Button>
+                              <Button
+                                size='small'
+                                type='tertiary'
+                                disabled={index === autoGroups.length - 1}
+                                onClick={() => {
+                                  const next = [...autoGroups];
+                                  [next[index + 1], next[index]] = [
+                                    next[index],
+                                    next[index + 1],
+                                  ];
+                                  setAutoGroups(next);
+                                }}
+                              >
+                                {t('下移')}
+                              </Button>
+                              <Button
+                                size='small'
+                                type='danger'
+                                onClick={() =>
+                                  setAutoGroups(
+                                    autoGroups.filter((g) => g !== group),
+                                  )
+                                }
+                              >
+                                {t('移除')}
+                              </Button>
+                            </Space>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </Col>
                   <Col
                     span={24}
