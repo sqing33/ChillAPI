@@ -20,13 +20,13 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useContext, useMemo, useRef, useState } from 'react';
 import { Banner, Button, DatePicker, Modal, Typography } from '@douyinfe/semi-ui';
 import { useTranslation } from 'react-i18next';
-import { StatusContext } from '../../../../../context/Status';
+import { StatusContext } from '../../../../context/Status';
 import {
   getAccessToken,
   getStoredAuth,
   refreshAccessToken,
-} from '../../../../../helpers/authToken';
-import { showError, showSuccess } from '../../../../../helpers';
+} from '../../../../helpers/authToken';
+import { showError, showSuccess } from '../../../../helpers';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_RANGE_DAYS = 365;
