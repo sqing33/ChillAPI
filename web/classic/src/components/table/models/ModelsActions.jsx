@@ -26,6 +26,7 @@ import { showSuccess, showError, copy } from '../../../helpers';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
 import SelectionNotification from './components/SelectionNotification';
 import SyncWizardModal from './modals/SyncWizardModal';
+import ModelPriceSyncModal from './modals/ModelPriceSyncModal';
 
 const ModelsActions = ({
   selectedKeys,
@@ -53,6 +54,7 @@ const ModelsActions = ({
   const [showAddPrefill, setShowAddPrefill] = useState(false);
   const [prefillInit, setPrefillInit] = useState({ id: undefined });
   const [showSyncModal, setShowSyncModal] = useState(false);
+  const [showPriceSyncModal, setShowPriceSyncModal] = useState(false);
 
   const handleOpenSyncModal = () => {
     setShowSyncModal(true);
@@ -155,6 +157,15 @@ const ModelsActions = ({
           type='secondary'
           className='flex-1 md:flex-initial'
           size='small'
+          onClick={() => setShowPriceSyncModal(true)}
+        >
+          {t('价格同步')}
+        </Button>
+
+        <Button
+          type='secondary'
+          className='flex-1 md:flex-initial'
+          size='small'
           onClick={() => setShowGroupManagement(true)}
         >
           {t('预填组管理')}
@@ -218,6 +229,11 @@ const ModelsActions = ({
           })}
         </div>
       </Modal>
+
+      <ModelPriceSyncModal
+        visible={showPriceSyncModal}
+        onClose={() => setShowPriceSyncModal(false)}
+      />
 
       <SyncWizardModal
         visible={showSyncModal}
