@@ -241,6 +241,7 @@ const PersonalSetting = () => {
     try {
       await requireSelfServiceProof({
         scope: 'access_token.revoke',
+        context: { legacy: true },
         title: t('吊销访问令牌'),
         onSuccess: async (proof) => {
           const res = await API.delete('/api/user/token', {
