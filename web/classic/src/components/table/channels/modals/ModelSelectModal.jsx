@@ -29,12 +29,17 @@ import {
   Tabs,
   Collapse,
   Tooltip,
+  Button,
 } from '@douyinfe/semi-ui';
 import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { IconSearch, IconInfoCircle } from '@douyinfe/semi-icons';
+import {
+  IconSearch,
+  IconInfoCircle,
+  IconRefresh,
+} from '@douyinfe/semi-icons';
 import { useTranslation } from 'react-i18next';
 import { getModelCategories } from '../../../../helpers/render';
 
@@ -46,6 +51,7 @@ const ModelSelectModal = ({
   redirectSourceModels = [],
   onConfirm,
   onCancel,
+  onRefresh,
 }) => {
   const { t } = useTranslation();
 
@@ -72,6 +78,7 @@ const ModelSelectModal = ({
   const [checkedList, setCheckedList] = useState(normalizedSelected);
   const [keyword, setKeyword] = useState('');
   const [activeTab, setActiveTab] = useState('new');
+  const [refreshing, setRefreshing] = useState(false);
 
   const isMobile = useIsMobile();
   const normalizeModelName = (model) =>
@@ -121,6 +128,25 @@ const ModelSelectModal = ({
       .toLowerCase()
       .includes(keyword.toLowerCase()),
   );
+
+  const handleRefresh = async () => {
+    if (!onRefresh) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const selectAllMatching = () => {
+    setCheckedList((prev) => [...new Set([...prev, ...filteredModels])]);
+  };
+
+  const clearMatching = () => {
+    const matched = new Set(filteredModels);
+    setCheckedList((prev) => prev.filter((model) => !matched.has(model)));
+  };
 
   // 分类模型：新获取的模型和已有模型
   const isExistingModel = (model) =>
@@ -370,13 +396,56 @@ const ModelSelectModal = ({
       maskClosable
       centered
     >
-      <Input
-        prefix={<IconSearch size={14} />}
-        placeholder={t('搜索模型')}
-        value={keyword}
-        onChange={(v) => setKeyword(v)}
-        showClear
-      />
+      <div className='flex flex-wrap items-center gap-2'>
+        <Input
+          className='min-w-0 flex-1'
+          prefix={<IconSearch size={14} />}
+          placeholder={t('搜索模型')}
+          value={keyword}
+          onChange={(v) => setKeyword(v)}
+          showClear
+        />
+        {onRefresh ? (
+          <Button
+            type='tertiary'
+            size='small'
+            icon={<IconRefresh />}
+            loading={refreshing}
+            onClick={handleRefresh}
+          >
+            {t('重新拉取')}
+          </Button>
+        ) : null}
+      </div>
+      <div className='mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--semi-color-text-2)]'>
+        <span>
+          {t('共获取 {{count}} 个模型', { count: models.length })}
+          {keyword.trim()
+            ? ` · ${t('匹配 {{count}} 个', { count: filteredModels.length })}`
+            : null}
+          {` · ${t('已选 {{count}} 个', { count: checkedList.length })}`}
+        </span>
+        {keyword.trim() ? (
+          <span className='flex items-center gap-2'>
+            <Button
+              size='small'
+              type='tertiary'
+              disabled={filteredModels.length === 0}
+              onClick={selectAllMatching}
+            >
+              {t('全选匹配模型')}
+            </Button>
+            <Button
+              size='small'
+              type='tertiary'
+              disabled={filteredModels.length === 0}
+              onClick={clearMatching}
+            >
+              {t('取消匹配模型')}
+            </Button>
+          </span>
+        ) : null}
+      </div>
 
       <Spin
         spinning={!models || (models.length === 0 && removedModels.length === 0)}

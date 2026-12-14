@@ -1263,6 +1263,7 @@ const EditChannelModal = (props) => {
     setLoading(true);
     const models = [];
     let err = false;
+    let errorMessage = '';
 
     if (isEdit) {
       // 如果是编辑模式，使用已有的 channelId 获取模型列表
@@ -1273,6 +1274,7 @@ const EditChannelModal = (props) => {
         models.push(...res.data.data);
       } else {
         err = true;
+        errorMessage = res?.data?.message || '';
       }
     } else {
       // 如果是新建模式，通过后端代理获取模型列表
@@ -1295,10 +1297,12 @@ const EditChannelModal = (props) => {
             models.push(...res.data.data);
           } else {
             err = true;
+            errorMessage = res?.data?.message || '';
           }
         } catch (error) {
           console.error('Error fetching models:', error);
           err = true;
+          errorMessage = error?.response?.data?.message || error?.message || '';
         }
       }
     }
@@ -1307,12 +1311,13 @@ const EditChannelModal = (props) => {
       const uniqueModels = Array.from(new Set(models));
       setFetchedModels(uniqueModels);
       if (!silent) {
+        showSuccess(t('获取到 {{count}} 个模型', { count: uniqueModels.length }));
         setModelModalVisible(true);
       }
       setLoading(false);
       return uniqueModels;
     } else {
-      showError(t('获取模型列表失败'));
+      showError(errorMessage || t('获取模型列表失败'));
     }
     setLoading(false);
     return null;
@@ -5215,6 +5220,9 @@ const EditChannelModal = (props) => {
           setModelModalVisible(false);
         }}
         onCancel={() => setModelModalVisible(false)}
+        onRefresh={async () => {
+          await fetchUpstreamModelList('models', { silent: true });
+        }}
       />
 
       <SingleModelSelectModal
