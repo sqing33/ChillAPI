@@ -1250,6 +1250,9 @@ type PatchChannel struct {
 	model.Channel
 	MultiKeyMode *string `json:"multi_key_mode"`
 	KeyMode      *string `json:"key_mode"` // 多key模式下密钥覆盖或者追加
+	// Edit-time one-way upgrade request (single→multi key); the controller
+	// only honors it when the submitted key holds more than one line.
+	IsMultiKeyRequest *bool `json:"is_multi_key_request"`
 }
 
 type ChannelStatusRequest struct {
@@ -1328,6 +1331,61 @@ func UpdateChannel(c *gin.Context) {
 
 	// Always copy the original ChannelInfo so that fields like IsMultiKey and MultiKeySize are retained.
 	channel.ChannelInfo = originChannel.ChannelInfo
+
+	// Bi-directional key mode switch driven by the edit form:
+	//   - single -> multi: explicit is_multi_key_request=true with a
+	//     multi-line key (initializes empty per-key metadata);
+	//   - multi -> single: a submitted key with exactly one line drops the
+	//     per-key metadata. An empty key field means "keys unchanged" and
+	//     never downgrades. Index-keyed state is dropped together with the
+	//     multi-key flag so stale entries can never misalign.
+	var downgradedInfo *model.ChannelInfo
+	if channel.IsMultiKeyRequest != nil && *channel.IsMultiKeyRequest &&
+		!channel.ChannelInfo.IsMultiKey {
+		if keys := channel.GetKeys(); len(keys) > 1 {
+			// 单→多升级时把原单密钥合并进新列表（原密钥在前、去重）：
+			// 编辑态下前端拿不到已保存密钥，若不合并用户提交的多行密钥会
+			// 整体覆盖 Key，导致原有单密钥丢失。
+			merged := make([]string, 0, len(keys)+1)
+			seen := make(map[string]struct{}, len(keys)+1)
+			for _, key := range append(originChannel.GetKeys(), keys...) {
+				key = strings.TrimSpace(key)
+				if key == "" {
+					continue
+				}
+				if _, ok := seen[key]; ok {
+					continue
+				}
+				seen[key] = struct{}{}
+				merged = append(merged, key)
+			}
+			channel.Key = strings.Join(merged, "\n")
+			channel.ChannelInfo.IsMultiKey = true
+			channel.ChannelInfo.MultiKeySize = len(merged)
+			channel.ChannelInfo.MultiKeyStatusList = map[int]int{}
+			channel.ChannelInfo.MultiKeyDisabledReason = map[int]string{}
+			channel.ChannelInfo.MultiKeyDisabledTime = map[int]int64{}
+			channel.ChannelInfo.MultiKeyPriority = nil // 全部从默认优先级 0 开始
+		}
+	} else if channel.ChannelInfo.IsMultiKey && (channel.KeyMode == nil || *channel.KeyMode != "append") {
+		// 多→单降级：编辑时把密钥替换成恰好一行（非空）即转回单密钥渠道；
+		// 密钥留空视为不修改密钥，不触发降级。key_mode=append 是向多密钥
+		// 列表追加单行密钥，不能触发降级。按密钥索引的状态数据一并
+		// 清空，避免残留索引错位。
+		if keys := channel.GetKeys(); len(keys) == 1 && strings.TrimSpace(keys[0]) != "" {
+			channel.Key = strings.TrimSpace(keys[0])
+			channel.ChannelInfo.IsMultiKey = false
+			channel.ChannelInfo.MultiKeySize = 0
+			channel.ChannelInfo.MultiKeyStatusList = nil
+			channel.ChannelInfo.MultiKeyDisabledReason = nil
+			channel.ChannelInfo.MultiKeyDisabledTime = nil
+			channel.ChannelInfo.MultiKeyPriority = nil
+			channel.ChannelInfo.MultiKeyPollingIndex = 0
+			channel.ChannelInfo.MultiKeyMode = ""
+			cleared := channel.ChannelInfo
+			downgradedInfo = &cleared
+		}
+	}
 
 	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
@@ -1490,6 +1548,15 @@ func UpdateChannel(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if downgradedInfo != nil {
+		// GORM 的 struct Updates 会跳过全零的 ChannelInfo 字段，降级产生
+		// 的清空状态必须显式写库，否则数据库仍保留旧的多密钥元数据。
+		if err := model.DB.Model(&model.Channel{Id: channel.Id}).
+			Update("channel_info", *downgradedInfo).Error; err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	}
 	model.InitChannelCache()
 	if proxyChanged {
@@ -1929,10 +1996,11 @@ func CopyChannel(c *gin.Context) {
 type MultiKeyManageRequest struct {
 	ChannelId int    `json:"channel_id"`
 	Action    string `json:"action"`              // "disable_key", "enable_key", "delete_key", "delete_disabled_keys", "get_key_status"
-	KeyIndex  *int   `json:"key_index,omitempty"` // for disable_key, enable_key, and delete_key actions
+	KeyIndex  *int   `json:"key_index,omitempty"` // for disable_key, enable_key, delete_key and set_key_priority actions
 	Page      int    `json:"page,omitempty"`      // for get_key_status pagination
 	PageSize  int    `json:"page_size,omitempty"` // for get_key_status pagination
 	Status    *int   `json:"status,omitempty"`    // for get_key_status filtering: 1=enabled, 2=manual_disabled, 3=auto_disabled, nil=all
+	Priority  *int   `json:"priority,omitempty"`  // for set_key_priority; 0 removes the entry (default tier)
 }
 
 // MultiKeyStatusResponse represents the response for key status query
@@ -1954,6 +2022,7 @@ type KeyStatus struct {
 	DisabledTime int64  `json:"disabled_time,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 	KeyPreview   string `json:"key_preview"` // first 10 chars of key for identification
+	Priority     int    `json:"priority"`    // strict key priority; 0 = default tier
 }
 
 // ManageMultiKeys handles multi-key management operations
@@ -2060,6 +2129,7 @@ func ManageMultiKeys(c *gin.Context) {
 				DisabledTime: disabledTime,
 				Reason:       common.PublicErrorText(reason),
 				KeyPreview:   keyPreview,
+				Priority:     channel.ChannelInfo.MultiKeyPriority[i],
 			})
 		}
 
@@ -2268,6 +2338,7 @@ func ManageMultiKeys(c *gin.Context) {
 			var newStatusList = make(map[int]int)
 			var newDisabledTime = make(map[int]int64)
 			var newDisabledReason = make(map[int]string)
+			var newPriority = make(map[int]int)
 
 			newIndex := 0
 			for i, key := range keys {
@@ -2294,6 +2365,12 @@ func ManageMultiKeys(c *gin.Context) {
 						newDisabledReason[newIndex] = r
 					}
 				}
+				// 优先级同样重索引；仅非零值保留，保持 map 稀疏
+				if stored.ChannelInfo.MultiKeyPriority != nil {
+					if p, exists := stored.ChannelInfo.MultiKeyPriority[i]; exists && p != 0 {
+						newPriority[newIndex] = p
+					}
+				}
 				newIndex++
 			}
 
@@ -2307,6 +2384,11 @@ func ManageMultiKeys(c *gin.Context) {
 			stored.ChannelInfo.MultiKeyStatusList = newStatusList
 			stored.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
 			stored.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
+			if len(newPriority) > 0 {
+				stored.ChannelInfo.MultiKeyPriority = newPriority
+			} else {
+				stored.ChannelInfo.MultiKeyPriority = nil
+			}
 
 			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
 			return nil
@@ -2335,6 +2417,7 @@ func ManageMultiKeys(c *gin.Context) {
 			var newStatusList = make(map[int]int)
 			var newDisabledTime = make(map[int]int64)
 			var newDisabledReason = make(map[int]string)
+			var newPriority = make(map[int]int)
 
 			newIndex := 0
 			for i, key := range keys {
@@ -2364,6 +2447,12 @@ func ManageMultiKeys(c *gin.Context) {
 							}
 						}
 					}
+					// 优先级同样重索引；仅非零值保留，保持 map 稀疏
+					if stored.ChannelInfo.MultiKeyPriority != nil {
+						if p, exists := stored.ChannelInfo.MultiKeyPriority[i]; exists && p != 0 {
+							newPriority[newIndex] = p
+						}
+					}
 					newIndex++
 				}
 			}
@@ -2378,6 +2467,11 @@ func ManageMultiKeys(c *gin.Context) {
 			stored.ChannelInfo.MultiKeyStatusList = newStatusList
 			stored.ChannelInfo.MultiKeyDisabledTime = newDisabledTime
 			stored.ChannelInfo.MultiKeyDisabledReason = newDisabledReason
+			if len(newPriority) > 0 {
+				stored.ChannelInfo.MultiKeyPriority = newPriority
+			} else {
+				stored.ChannelInfo.MultiKeyPriority = nil
+			}
 
 			shouldCloseWebSocket = disableMultiKeyChannelIfUnavailable(stored)
 			return nil
@@ -2392,6 +2486,51 @@ func ManageMultiKeys(c *gin.Context) {
 			closeActiveChannelWebSockets([]int{channel.Id})
 		}
 		common.ApiSuccessT(c, "Deleted {{count}} auto-disabled keys", deletedCount, map[string]any{"count": deletedCount})
+		return
+
+	case "set_key_priority":
+		if request.KeyIndex == nil {
+			common.ApiErrorT(c, "No key index specified for priority")
+			return
+		}
+		if request.Priority == nil {
+			common.ApiErrorT(c, "No priority specified")
+			return
+		}
+		keyIndex := *request.KeyIndex
+		keys := channel.GetKeys()
+		if keyIndex < 0 || keyIndex >= len(keys) {
+			common.ApiErrorT(c, "Key index out of range")
+			return
+		}
+		priority := *request.Priority
+		if priority < 0 || priority > 100 {
+			common.ApiErrorT(c, "Priority must be between 0 and 100")
+			return
+		}
+		err = saveManagedKeyStatus(channel.Id, func(stored *model.Channel) error {
+			if priority == 0 {
+				// 0 = default tier: drop the entry so the map stays sparse
+				if stored.ChannelInfo.MultiKeyPriority != nil {
+					delete(stored.ChannelInfo.MultiKeyPriority, keyIndex)
+					if len(stored.ChannelInfo.MultiKeyPriority) == 0 {
+						stored.ChannelInfo.MultiKeyPriority = nil
+					}
+				}
+			} else {
+				if stored.ChannelInfo.MultiKeyPriority == nil {
+					stored.ChannelInfo.MultiKeyPriority = make(map[int]int)
+				}
+				stored.ChannelInfo.MultiKeyPriority[keyIndex] = priority
+			}
+			return nil
+		})
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		model.InitChannelCache()
+		common.ApiSuccessT(c, "Key priority updated", nil)
 		return
 
 	default:

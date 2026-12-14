@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/auto_refresh_setting"
 	"github.com/QuantumNous/new-api/setting/console_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -48,6 +49,7 @@ func GetStatus(c *gin.Context) {
 	defer common.OptionMapRWMutex.RUnlock()
 
 	legalSetting := system_setting.GetLegalSettings()
+	autoRefreshSetting := auto_refresh_setting.GetAutoRefreshSetting()
 
 	data := gin.H{
 		"version":                     common.Version,
@@ -63,7 +65,7 @@ func GetStatus(c *gin.Context) {
 		"telegram_oauth":              common.TelegramOAuthEnabled,
 		"telegram_oauth_configured":   oauth.TelegramConfigurationError() == nil,
 		"telegram_bot_name":           common.TelegramBotName,
-		"theme":                       "default",
+		"theme":                       system_setting.GetThemeSettings().Frontend,
 		"system_name":                 common.SystemName,
 		"logo":                        common.Logo,
 		"footer_html":                 common.Footer,
@@ -93,6 +95,11 @@ func GetStatus(c *gin.Context) {
 		"password_login_enabled":        common.PasswordLoginEnabled,
 		"password_register_enabled":     common.PasswordRegisterEnabled,
 		"default_use_auto_group":        setting.DefaultUseAutoGroup,
+
+		// 管理页自动刷新。/api/option/ 只有 root 能读，而令牌管理与两个日志页
+		// 所有登录用户可见，所以配置必须经这里下发。
+		"auto_refresh_enabled":          autoRefreshSetting.Enabled,
+		"auto_refresh_interval_seconds": autoRefreshSetting.IntervalSeconds,
 
 		"password_login_encryption_enabled": common.PasswordLoginEncryptionEnabled,
 
