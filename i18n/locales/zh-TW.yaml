@@ -120,3 +120,10 @@ user.avatar_too_large: "頭像圖片過大"
 user.avatar_invalid_file: "頭像檔案格式不支援"
 common.update_success: "更新成功"
 common.uuid_duplicate: "標識重複，請重試"
+
+# 本地补丁：本地实现使用的提示键
+auth.access_token_invalid: "存取權杖無效"
+auth.insufficient_privilege: "權限不足"
+auth.not_logged_in: "未登入"
+auth.user_info_invalid: "使用者資訊無效"
+distributor.invalid_midjourney_request: "Midjourney 請求無效：{{.Error}}"

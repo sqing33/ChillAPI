@@ -119,3 +119,10 @@ user.avatar_too_large: "The avatar image is too large"
 user.avatar_invalid_file: "Unsupported avatar file format"
 common.update_success: "Updated"
 common.uuid_duplicate: "Duplicate identifier, please retry"
+
+# 本地补丁：本地实现使用的提示键
+auth.access_token_invalid: "Invalid access token"
+auth.insufficient_privilege: "Insufficient privileges"
+auth.not_logged_in: "Not logged in"
+auth.user_info_invalid: "Invalid user info"
+distributor.invalid_midjourney_request: "Invalid Midjourney request: {{.Error}}"
