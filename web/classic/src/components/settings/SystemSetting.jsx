@@ -98,6 +98,7 @@ const SystemSetting = () => {
     'oidc.client_id': '',
     'oidc.client_secret': '',
     'oidc.well_known': '',
+    'oidc.display_name': '',
     'oidc.authorization_endpoint': '',
     'oidc.token_endpoint': '',
     'oidc.user_info_endpoint': '',
@@ -129,6 +130,7 @@ const SystemSetting = () => {
     'passkey.enabled': '',
     'passkey.rp_display_name': '',
     'passkey.rp_id': '',
+    'passkey.legacy_rp_ids': '',
     'passkey.origins': [],
     'passkey.allow_insecure_origin': '',
     'passkey.user_verification': 'preferred',
@@ -141,6 +143,8 @@ const SystemSetting = () => {
     TelegramOAuthEnabled: '',
     TelegramBotToken: '',
     TelegramBotName: '',
+    'telegram.client_id': '',
+    'telegram.client_secret': '',
     LinuxDOOAuthEnabled: '',
     LinuxDOClientId: '',
     LinuxDOClientSecret: '',
@@ -248,6 +252,7 @@ const SystemSetting = () => {
             break;
           case 'passkey.rp_display_name':
           case 'passkey.rp_id':
+          case 'passkey.legacy_rp_ids':
           case 'passkey.attachment_preference':
             // 确保字符串字段不为null/undefined
             item.value = item.value || '';
@@ -637,6 +642,15 @@ const SystemSetting = () => {
         value: inputs['oidc.well_known'],
       });
     }
+    if (
+      (originInputs['oidc.display_name'] || '') !==
+      (inputs['oidc.display_name'] || '')
+    ) {
+      options.push({
+        key: 'oidc.display_name',
+        value: inputs['oidc.display_name'] || '',
+      });
+    }
     if (originInputs['oidc.client_id'] !== inputs['oidc.client_id']) {
       options.push({ key: 'oidc.client_id', value: inputs['oidc.client_id'] });
     }
@@ -684,6 +698,25 @@ const SystemSetting = () => {
       { key: 'TelegramBotToken', value: inputs.TelegramBotToken },
       { key: 'TelegramBotName', value: inputs.TelegramBotName },
     ];
+    if (
+      (originInputs['telegram.client_id'] || '') !==
+      (inputs['telegram.client_id'] || '')
+    ) {
+      options.push({
+        key: 'telegram.client_id',
+        value: inputs['telegram.client_id'] || '',
+      });
+    }
+    if (
+      inputs['telegram.client_secret'] &&
+      inputs['telegram.client_secret'] !== '' &&
+      originInputs['telegram.client_secret'] !== inputs['telegram.client_secret']
+    ) {
+      options.push({
+        key: 'telegram.client_secret',
+        value: inputs['telegram.client_secret'],
+      });
+    }
     await updateOptions(options);
   };
 
@@ -769,6 +802,16 @@ const SystemSetting = () => {
         inputs['passkey.attachment_preference'] ||
         '',
     });
+    const legacyRPIDs = formValues['passkey.legacy_rp_ids'];
+    if (
+      legacyRPIDs !== undefined &&
+      String(legacyRPIDs || '') !== String(inputs['passkey.legacy_rp_ids'] || '')
+    ) {
+      options.push({
+        key: 'passkey.legacy_rp_ids',
+        value: String(legacyRPIDs || ''),
+      });
+    }
     options.push({
       key: 'passkey.origins',
       value: formValues['passkey.origins'] || inputs['passkey.origins'] || '',
@@ -1270,6 +1313,21 @@ const SystemSetting = () => {
                     style={{ marginTop: 16 }}
                   >
                     <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                      <Form.Input
+                        field="['passkey.legacy_rp_ids']"
+                        label={t('兼容域名标识')}
+                        placeholder="www.example.com,old.example.com"
+                        extraText={t(
+                          '旧域名可继续使用已有 Passkey 登录，多个域名用英文逗号分隔',
+                        )}
+                      />
+                    </Col>
+                  </Row>
+                  <Row
+                    gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
+                    style={{ marginTop: 16 }}
+                  >
+                    <Col xs={24} sm={24} md={12} lg={12} xl={12}>
                       <Form.Select
                         field="['passkey.user_verification']"
                         label={t('安全验证级别')}
@@ -1581,6 +1639,18 @@ const SystemSetting = () => {
                   </Row>
                   <Row
                     gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
+                    style={{ marginTop: 16 }}
+                  >
+                    <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                      <Form.Input
+                        field="['oidc.display_name']"
+                        label={t('OIDC 显示名称')}
+                        placeholder={t('例如：企业 SSO')}
+                      />
+                    </Col>
+                  </Row>
+                  <Row
+                    gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
                   >
                     <Col xs={24} sm={24} md={12} lg={12} xl={12}>
                       <Form.Input
@@ -1792,6 +1862,25 @@ const SystemSetting = () => {
                       <Form.Input
                         field='TelegramBotName'
                         label={t('Telegram Bot 名称')}
+                      />
+                    </Col>
+                  </Row>
+                  <Row
+                    gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
+                    style={{ marginTop: 16 }}
+                  >
+                    <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                      <Form.Input
+                        field='telegram.client_id'
+                        label={t('Telegram Client ID')}
+                      />
+                    </Col>
+                    <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                      <Form.Input
+                        field='telegram.client_secret'
+                        label={t('Telegram Client Secret')}
+                        type='password'
+                        placeholder={t('敏感信息不会发送到前端显示')}
                       />
                     </Col>
                   </Row>
