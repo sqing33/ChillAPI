@@ -36,9 +36,13 @@ export default function SettingsPaymentGateway(props) {
     PayAddress: '',
     EpayId: '',
     EpayKey: '',
+    EpaySignType: 'MD5',
+    EpayMerchantPrivateKey: '',
+    EpayPlatformPublicKey: '',
     Price: 7.3,
     MinTopUp: 1,
   });
+  const initialRef = useRef({});
   const formApiRef = useRef(null);
 
   useEffect(() => {
@@ -47,6 +51,11 @@ export default function SettingsPaymentGateway(props) {
         PayAddress: props.options.PayAddress || '',
         EpayId: props.options.EpayId || '',
         EpayKey: props.options.EpayKey || '',
+        EpaySignType:
+          props.options['payment_setting.epay_sign_type'] || 'MD5',
+        EpayMerchantPrivateKey: '',
+        EpayPlatformPublicKey:
+          props.options['payment_setting.epay_platform_public_key'] || '',
         Price:
           props.options.Price !== undefined
             ? parseFloat(props.options.Price)
@@ -55,6 +64,10 @@ export default function SettingsPaymentGateway(props) {
           props.options.MinTopUp !== undefined
             ? parseFloat(props.options.MinTopUp)
             : 1,
+      };
+      initialRef.current = {
+        EpaySignType: currentInputs.EpaySignType,
+        EpayPlatformPublicKey: currentInputs.EpayPlatformPublicKey,
       };
 
       setInputs(currentInputs);
@@ -74,9 +87,42 @@ export default function SettingsPaymentGateway(props) {
 
     setLoading(true);
     try {
-      const options = [
-        { key: 'PayAddress', value: removeTrailingSlash(inputs.PayAddress) },
-      ];
+      const options = [];
+
+      // 先保存 RSA 密钥，再切换签名方式：后端仅在密钥可用时允许启用 RSA。
+      if (
+        inputs.EpaySignType === 'RSA' &&
+        inputs.EpayMerchantPrivateKey &&
+        inputs.EpayMerchantPrivateKey.trim() !== ''
+      ) {
+        options.push({
+          key: 'payment_setting.epay_merchant_private_key',
+          value: inputs.EpayMerchantPrivateKey.trim(),
+        });
+      }
+      if (
+        inputs.EpaySignType === 'RSA' &&
+        inputs.EpayPlatformPublicKey &&
+        inputs.EpayPlatformPublicKey.trim() !== '' &&
+        inputs.EpayPlatformPublicKey.trim() !==
+          initialRef.current.EpayPlatformPublicKey
+      ) {
+        options.push({
+          key: 'payment_setting.epay_platform_public_key',
+          value: inputs.EpayPlatformPublicKey.trim(),
+        });
+      }
+      if (inputs.EpaySignType !== initialRef.current.EpaySignType) {
+        options.push({
+          key: 'payment_setting.epay_sign_type',
+          value: inputs.EpaySignType,
+        });
+      }
+
+      options.push({
+        key: 'PayAddress',
+        value: removeTrailingSlash(inputs.PayAddress),
+      });
 
       if (inputs.EpayId !== '') {
         options.push({ key: 'EpayId', value: inputs.EpayId });
@@ -154,7 +200,46 @@ export default function SettingsPaymentGateway(props) {
                 type='password'
               />
             </Col>
+            <Col xs={24} sm={24} md={8} lg={8} xl={8}>
+              <Form.Select
+                field='EpaySignType'
+                label={t('签名类型')}
+                style={{ width: '100%' }}
+                optionList={[
+                  { value: 'MD5', label: 'MD5' },
+                  { value: 'RSA', label: 'RSA' },
+                ]}
+                extraText={t('与易支付商户后台配置的签名方式保持一致')}
+              />
+            </Col>
           </Row>
+          {inputs.EpaySignType === 'RSA' && (
+            <Row
+              gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
+              style={{ marginTop: 16 }}
+            >
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <Form.TextArea
+                  field='EpayMerchantPrivateKey'
+                  label={t('商户私钥')}
+                  placeholder='MIIEvQIBADANBgkqhkiG9w0BAQEFAASC...'
+                  rows={4}
+                  autosize
+                  extraText={t('留空则保留现有私钥')}
+                />
+              </Col>
+              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                <Form.TextArea
+                  field='EpayPlatformPublicKey'
+                  label={t('平台公钥')}
+                  placeholder='MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...'
+                  rows={4}
+                  autosize
+                  extraText={t('用于验证易支付回调签名')}
+                />
+              </Col>
+            </Row>
+          )}
           <Row
             gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
             style={{ marginTop: 16 }}
