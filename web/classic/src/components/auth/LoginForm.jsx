@@ -52,6 +52,7 @@ import {
   Form,
   Icon,
   Modal,
+  Select,
 } from '@douyinfe/semi-ui';
 import Title from '@douyinfe/semi-ui/lib/es/typography/title';
 import Text from '@douyinfe/semi-ui/lib/es/typography/text';
@@ -115,6 +116,7 @@ const LoginForm = () => {
   const [loginChallenge, setLoginChallenge] = useState(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passkeyRpId, setPasskeyRpId] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [hasUserAgreement, setHasUserAgreement] = useState(false);
   const [hasPrivacyPolicy, setHasPrivacyPolicy] = useState(false);
@@ -439,7 +441,10 @@ const LoginForm = () => {
 
     setPasskeyLoading(true);
     try {
-      const beginRes = await API.post('/api/user/passkey/login/begin');
+      const beginRes = await API.post(
+        '/api/user/passkey/login/begin',
+        passkeyRpId ? { rp_id: passkeyRpId } : {},
+      );
       const { success, message, data } = beginRes.data;
       if (!success) {
         showError(message || '无法发起 Passkey 登录');
@@ -659,6 +664,25 @@ const LoginForm = () => {
                 )}
 
                 {status.passkey_login && passkeySupported && (
+                  <>
+                    {(status.passkey_rp_ids || []).filter((id) => typeof id === 'string' && (window.location.hostname === id.toLowerCase() || window.location.hostname.endsWith(`.${id.toLowerCase()}`))).length > 1 && (
+  <div className='mb-2'>
+    <Select
+      value={passkeyRpId || undefined}
+      placeholder={t('选择 Passkey 所属域名')}
+      style={{ width: '100%' }}
+      optionList={(status.passkey_rp_ids || [])
+        .filter(
+          (id) =>
+            typeof id === 'string' &&
+            (window.location.hostname === id.toLowerCase() ||
+              window.location.hostname.endsWith(`.${id.toLowerCase()}`)),
+        )
+        .map((id) => ({ value: id, label: id }))}
+      onChange={setPasskeyRpId}
+    />
+  </div>
+                    )}
                   <Button
                     theme='outline'
                     className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors'
@@ -669,6 +693,7 @@ const LoginForm = () => {
                   >
                     <span className='ml-3'>{t('使用 Passkey 登录')}</span>
                   </Button>
+                  </>
                 )}
 
                 <Divider margin='12px' align='center'>
@@ -767,9 +792,28 @@ const LoginForm = () => {
               </Title>
             </div>
             <div className='px-2 py-8'>
-              {status.passkey_login && passkeySupported && (
-                <Button
-                  theme='outline'
+                {status.passkey_login && passkeySupported && (
+                  <>
+                    {(status.passkey_rp_ids || []).filter((id) => typeof id === 'string' && (window.location.hostname === id.toLowerCase() || window.location.hostname.endsWith(`.${id.toLowerCase()}`))).length > 1 && (
+  <div className='mb-2'>
+    <Select
+      value={passkeyRpId || undefined}
+      placeholder={t('选择 Passkey 所属域名')}
+      style={{ width: '100%' }}
+      optionList={(status.passkey_rp_ids || [])
+        .filter(
+          (id) =>
+            typeof id === 'string' &&
+            (window.location.hostname === id.toLowerCase() ||
+              window.location.hostname.endsWith(`.${id.toLowerCase()}`)),
+        )
+        .map((id) => ({ value: id, label: id }))}
+      onChange={setPasskeyRpId}
+    />
+  </div>
+                    )}
+                  <Button
+                    theme='outline'
                   type='tertiary'
                   className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors mb-4'
                   icon={<IconKey size='large' />}
@@ -778,6 +822,7 @@ const LoginForm = () => {
                 >
                   <span className='ml-3'>{t('使用 Passkey 登录')}</span>
                 </Button>
+                </>
               )}
               <Form className='space-y-3'>
                 <Form.Input
