@@ -107,6 +107,13 @@ const SystemSetting = () => {
     SMTPAccount: '',
     SMTPFrom: '',
     SMTPToken: '',
+    EmailProvider: 'smtp',
+    ResendApiKey: '',
+    ResendFrom: '',
+    ResendKeyConfigured: false,
+    QuotaRemindEnabled: false,
+    SMTPStartTLSEnabled: false,
+    SMTPInsecureSkipVerify: false,
     WorkerUrl: '',
     WorkerValidKey: '',
     WorkerAllowHttpImageRequestEnabled: '',
@@ -223,6 +230,10 @@ const SystemSetting = () => {
           case 'EmailAliasRestrictionEnabled':
           case 'SMTPSSLEnabled':
           case 'SMTPForceAuthLogin':
+          case 'SMTPStartTLSEnabled':
+          case 'SMTPInsecureSkipVerify':
+          case 'QuotaRemindEnabled':
+          case 'ResendKeyConfigured':
           case 'LinuxDOOAuthEnabled':
           case 'discord.enabled':
           case 'oidc.enabled':
@@ -372,27 +383,64 @@ const SystemSetting = () => {
 
   const submitSMTP = async () => {
     const options = [];
+    const provider = inputs.EmailProvider || 'smtp';
+    if ((originInputs['EmailProvider'] || 'smtp') !== provider) {
+      options.push({ key: 'EmailProvider', value: provider });
+    }
 
-    if (originInputs['SMTPServer'] !== inputs.SMTPServer) {
-      options.push({ key: 'SMTPServer', value: inputs.SMTPServer });
-    }
-    if (originInputs['SMTPAccount'] !== inputs.SMTPAccount) {
-      options.push({ key: 'SMTPAccount', value: inputs.SMTPAccount });
-    }
-    if (originInputs['SMTPFrom'] !== inputs.SMTPFrom) {
-      options.push({ key: 'SMTPFrom', value: inputs.SMTPFrom });
-    }
-    if (
-      originInputs['SMTPPort'] !== inputs.SMTPPort &&
-      inputs.SMTPPort !== ''
-    ) {
-      options.push({ key: 'SMTPPort', value: inputs.SMTPPort });
-    }
-    if (
-      originInputs['SMTPToken'] !== inputs.SMTPToken &&
-      inputs.SMTPToken !== ''
-    ) {
-      options.push({ key: 'SMTPToken', value: inputs.SMTPToken });
+    if (provider === 'resend') {
+      if (
+        originInputs['ResendFrom'] !== inputs.ResendFrom &&
+        String(inputs.ResendFrom || '').trim() !== ''
+      ) {
+        options.push({
+          key: 'ResendFrom',
+          value: String(inputs.ResendFrom).trim(),
+        });
+      }
+      if (inputs.ResendApiKey && inputs.ResendApiKey.trim() !== '') {
+        options.push({ key: 'ResendApiKey', value: inputs.ResendApiKey.trim() });
+      }
+    } else {
+      if (originInputs['SMTPServer'] !== inputs.SMTPServer) {
+        options.push({ key: 'SMTPServer', value: inputs.SMTPServer });
+      }
+      if (originInputs['SMTPAccount'] !== inputs.SMTPAccount) {
+        options.push({ key: 'SMTPAccount', value: inputs.SMTPAccount });
+      }
+      if (originInputs['SMTPFrom'] !== inputs.SMTPFrom) {
+        options.push({ key: 'SMTPFrom', value: inputs.SMTPFrom });
+      }
+      if (
+        originInputs['SMTPPort'] !== inputs.SMTPPort &&
+        inputs.SMTPPort !== ''
+      ) {
+        options.push({ key: 'SMTPPort', value: inputs.SMTPPort });
+      }
+      if (
+        originInputs['SMTPToken'] !== inputs.SMTPToken &&
+        inputs.SMTPToken !== ''
+      ) {
+        options.push({ key: 'SMTPToken', value: inputs.SMTPToken });
+      }
+      if (
+        !!originInputs['SMTPStartTLSEnabled'] !==
+        !!inputs.SMTPStartTLSEnabled
+      ) {
+        options.push({
+          key: 'SMTPStartTLSEnabled',
+          value: String(!!inputs.SMTPStartTLSEnabled),
+        });
+      }
+      if (
+        !!originInputs['SMTPInsecureSkipVerify'] !==
+        !!inputs.SMTPInsecureSkipVerify
+      ) {
+        options.push({
+          key: 'SMTPInsecureSkipVerify',
+          value: String(!!inputs.SMTPInsecureSkipVerify),
+        });
+      }
     }
 
     if (options.length > 0) {
@@ -1365,6 +1413,59 @@ const SystemSetting = () => {
               <Card>
                 <Form.Section text={t('配置 SMTP')}>
                   <Text>{t('用以支持系统的邮件发送')}</Text>
+                  <Row gutter={16} style={{ marginBottom: 16 }}>
+                    <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                      <Form.Select
+                        field='EmailProvider'
+                        label={t('邮件提供商')}
+                        style={{ width: '100%' }}
+                        optionList={[
+                          { value: 'smtp', label: 'SMTP' },
+                          { value: 'resend', label: 'Resend' },
+                        ]}
+                        onChange={(value) =>
+                          setInputs({ ...inputs, EmailProvider: value })
+                        }
+                      />
+                    </Col>
+                    <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                      <Form.Checkbox
+                        field='QuotaRemindEnabled'
+                        noLabel
+                        onChange={(e) =>
+                          handleCheckboxChange('QuotaRemindEnabled', e)
+                        }
+                      >
+                        {t('启用余额不足提醒')}
+                      </Form.Checkbox>
+                    </Col>
+                  </Row>
+                  {inputs.EmailProvider === 'resend' ? (
+                    <Row
+                      gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
+                    >
+                      <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                        <Form.Input
+                          field='ResendApiKey'
+                          label={t('Resend API 密钥')}
+                          type='password'
+                          placeholder={
+                            inputs.ResendKeyConfigured
+                              ? t('已配置，留空则保持不变')
+                              : t('请输入 Resend API 密钥')
+                          }
+                        />
+                      </Col>
+                      <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                        <Form.Input
+                          field='ResendFrom'
+                          label={t('Resend 发件人')}
+                          placeholder='noreply@example.com'
+                        />
+                      </Col>
+                    </Row>
+                  ) : (
+                    <>
                   <Row
                     gutter={{ xs: 8, sm: 16, md: 24, lg: 24, xl: 24, xxl: 24 }}
                   >
@@ -1418,8 +1519,28 @@ const SystemSetting = () => {
                       >
                         {t('强制使用 AUTH LOGIN')}
                       </Form.Checkbox>
+                      <Form.Checkbox
+                        field='SMTPStartTLSEnabled'
+                        noLabel
+                        onChange={(e) =>
+                          handleCheckboxChange('SMTPStartTLSEnabled', e)
+                        }
+                      >
+                        {t('启用 SMTP StartTLS')}
+                      </Form.Checkbox>
+                      <Form.Checkbox
+                        field='SMTPInsecureSkipVerify'
+                        noLabel
+                        onChange={(e) =>
+                          handleCheckboxChange('SMTPInsecureSkipVerify', e)
+                        }
+                      >
+                        {t('跳过 SMTP 服务器证书校验')}
+                      </Form.Checkbox>
                     </Col>
                   </Row>
+                    </>
+                  )}
                   <Button onClick={submitSMTP}>{t('保存 SMTP 设置')}</Button>
                 </Form.Section>
               </Card>
