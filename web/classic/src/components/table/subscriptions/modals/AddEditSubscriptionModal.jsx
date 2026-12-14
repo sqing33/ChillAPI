@@ -39,7 +39,12 @@ import {
   IconSave,
 } from '@douyinfe/semi-icons';
 import { Clock, RefreshCw } from 'lucide-react';
-import { API, showError, showSuccess } from '../../../../helpers';
+import {
+  API,
+  getApiMessage,
+  showError,
+  showSuccess,
+} from '../../../../helpers';
 import {
   quotaToDisplayAmount,
   displayAmountToQuota,
@@ -176,7 +181,7 @@ const AddEditSubscriptionModal = ({
           handleClose();
           refresh?.();
         } else {
-          showError(res.data?.message || t('更新失败'));
+          showError(getApiMessage(res.data, t('更新失败')));
         }
       } else {
         const res = await API.post('/api/subscription/admin/plans', payload);
@@ -185,11 +190,11 @@ const AddEditSubscriptionModal = ({
           handleClose();
           refresh?.();
         } else {
-          showError(res.data?.message || t('创建失败'));
+          showError(getApiMessage(res.data, t('创建失败')));
         }
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
     } finally {
       setLoading(false);
     }

@@ -34,7 +34,7 @@ import {
 } from '@douyinfe/semi-illustrations';
 import { Coins } from 'lucide-react';
 import { IconSearch } from '@douyinfe/semi-icons';
-import { API, timestamp2string } from '../../../helpers';
+import { API, getApiMessage, timestamp2string } from '../../../helpers';
 import { isAdmin } from '../../../helpers/utils';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 const { Text } = Typography;
@@ -81,15 +81,15 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
         (keyword ? `&keyword=${encodeURIComponent(keyword)}` : '');
       const endpoint = `${base}?${qs}`;
       const res = await API.get(endpoint);
-      const { success, message, data } = res.data;
+      const { success, data } = res.data;
       if (success) {
         setTopups(data.items || []);
         setTotal(data.total || 0);
       } else {
-        Toast.error({ content: message || t('加载失败') });
+        Toast.error({ content: getApiMessage(res.data, t('加载失败')) });
       }
     } catch (error) {
-      Toast.error({ content: t('加载账单失败') });
+      Toast.error({ content: getApiMessage(error, t('加载账单失败')) });
     } finally {
       setLoading(false);
     }
@@ -138,15 +138,15 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
       const res = await API.post('/api/user/topup/complete', {
         trade_no: tradeNo,
       });
-      const { success, message } = res.data;
+      const { success } = res.data;
       if (success) {
         Toast.success({ content: t('补单成功') });
         await loadTopups(page, pageSize);
       } else {
-        Toast.error({ content: message || t('补单失败') });
+        Toast.error({ content: getApiMessage(res.data, t('补单失败')) });
       }
     } catch (e) {
-      Toast.error({ content: t('补单失败') });
+      Toast.error({ content: getApiMessage(e, t('补单失败')) });
     }
   };
 
@@ -251,14 +251,14 @@ const TopupHistoryModal = ({ visible, onCancel, t }) => {
           if (record.status === 'pending') {
             actions.push(
               <Button
-                key="complete"
+                key='complete'
                 size='small'
                 type='primary'
                 theme='outline'
                 onClick={() => confirmAdminComplete(record.trade_no)}
               >
                 {t('补单')}
-              </Button>
+              </Button>,
             );
           }
           return actions.length > 0 ? <>{actions}</> : null;

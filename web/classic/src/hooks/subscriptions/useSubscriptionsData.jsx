@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { API, showError, showSuccess } from '../../helpers';
+import { API, getApiMessage, showError, showSuccess } from '../../helpers';
 import { useTableCompactMode } from '../common/useTableCompactMode';
 
 export const useSubscriptionsData = () => {
@@ -52,10 +52,10 @@ export const useSubscriptionsData = () => {
         const totalPages = Math.max(1, Math.ceil(next.length / pageSize));
         setActivePage((p) => Math.min(p || 1, totalPages));
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(getApiMessage(res.data, t('加载失败')));
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
     } finally {
       setLoading(false);
     }
@@ -91,10 +91,10 @@ export const useSubscriptionsData = () => {
         showSuccess(enabled ? t('已启用') : t('已禁用'));
         await loadPlans();
       } else {
-        showError(res.data?.message || t('操作失败'));
+        showError(getApiMessage(res.data, t('操作失败')));
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
     } finally {
       setLoading(false);
     }

@@ -33,7 +33,12 @@ import {
   IllustrationNoResult,
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
-import { API, showError, showSuccess } from '../../../../helpers';
+import {
+  API,
+  getApiMessage,
+  showError,
+  showSuccess,
+} from '../../../../helpers';
 import { convertUSDToCurrency } from '../../../../helpers/render';
 import { useIsMobile } from '../../../../hooks/common/useIsMobile';
 import CardTable from '../../../common/ui/CardTable';
@@ -119,10 +124,10 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
       if (res.data?.success) {
         setPlans(res.data.data || []);
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(getApiMessage(res.data, t('加载失败')));
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
     } finally {
       setPlansLoading(false);
     }
@@ -140,10 +145,10 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
         setSubs(next);
         setCurrentPage(1);
       } else {
-        showError(res.data?.message || t('加载失败'));
+        showError(getApiMessage(res.data, t('加载失败')));
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
     } finally {
       setLoading(false);
     }
@@ -179,16 +184,15 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
         },
       );
       if (res.data?.success) {
-        const msg = res.data?.data?.message;
-        showSuccess(msg ? msg : t('新增成功'));
+        showSuccess(getApiMessage(res.data, t('新增成功')));
         setSelectedPlanId(null);
         await loadUserSubscriptions();
         onSuccess?.();
       } else {
-        showError(res.data?.message || t('新增失败'));
+        showError(getApiMessage(res.data, t('新增失败')));
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
     } finally {
       setCreating(false);
     }
@@ -205,15 +209,14 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
             `/api/subscription/admin/user_subscriptions/${subId}/invalidate`,
           );
           if (res.data?.success) {
-            const msg = res.data?.data?.message;
-            showSuccess(msg ? msg : t('已作废'));
+            showSuccess(getApiMessage(res.data, t('已作废')));
             await loadUserSubscriptions();
             onSuccess?.();
           } else {
-            showError(res.data?.message || t('操作失败'));
+            showError(getApiMessage(res.data, t('操作失败')));
           }
         } catch (e) {
-          showError(t('请求失败'));
+          showError(getApiMessage(e, t('请求失败')));
         }
       },
     });
@@ -231,15 +234,14 @@ const UserSubscriptionsModal = ({ visible, onCancel, user, t, onSuccess }) => {
             `/api/subscription/admin/user_subscriptions/${subId}`,
           );
           if (res.data?.success) {
-            const msg = res.data?.data?.message;
-            showSuccess(msg ? msg : t('已删除'));
+            showSuccess(getApiMessage(res.data, t('已删除')));
             await loadUserSubscriptions();
             onSuccess?.();
           } else {
-            showError(res.data?.message || t('删除失败'));
+            showError(getApiMessage(res.data, t('删除失败')));
           }
         } catch (e) {
-          showError(t('请求失败'));
+          showError(getApiMessage(e, t('请求失败')));
         }
       },
     });

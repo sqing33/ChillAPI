@@ -21,6 +21,7 @@ import React, { useEffect, useState, useContext, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   API,
+  getApiMessage,
   showError,
   showInfo,
   showSuccess,
@@ -320,15 +321,13 @@ const TopUp = ({ embedded = false }) => {
             document.body.removeChild(form);
           }
         } else {
-          const errorMsg =
-            typeof data === 'string' ? data : message || t('支付失败');
-          showError(errorMsg);
+          showError(getApiMessage(res.data, t('支付失败')));
         }
       } else {
         showError(res);
       }
     } catch (err) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(err, t('支付请求失败')));
     } finally {
       setOpen(false);
       setConfirmLoading(false);
@@ -365,15 +364,13 @@ const TopUp = ({ embedded = false }) => {
         if (message === 'success') {
           processCreemCallback(data);
         } else {
-          const errorMsg =
-            typeof data === 'string' ? data : message || t('支付失败');
-          showError(errorMsg);
+          showError(getApiMessage(res.data, t('支付失败')));
         }
       } else {
         showError(res);
       }
     } catch (err) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(err, t('支付请求失败')));
     } finally {
       setCreemOpen(false);
       setConfirmLoading(false);
@@ -399,13 +396,13 @@ const TopUp = ({ embedded = false }) => {
         if (message === 'success' && data?.payment_url) {
           window.open(data.payment_url, '_blank');
         } else {
-          showError(data || t('支付请求失败'));
+          showError(getApiMessage(res.data, t('支付请求失败')));
         }
       } else {
         showError(res);
       }
     } catch (e) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(e, t('支付请求失败')));
     } finally {
       setPaymentLoading(false);
     }
@@ -426,7 +423,10 @@ const TopUp = ({ embedded = false }) => {
           setAmount(parseFloat(data));
         } else {
           setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
+          Toast.error({
+            content: '错误：' + getApiMessage(res.data, t('获取金额失败')),
+            id: 'getAmount',
+          });
         }
       } else {
         showError(res);
@@ -460,15 +460,13 @@ const TopUp = ({ embedded = false }) => {
             showError(t('支付请求失败'));
           }
         } else {
-          const errorMsg =
-            typeof data === 'string' ? data : message || t('支付请求失败');
-          showError(errorMsg);
+          showError(getApiMessage(res.data, t('支付请求失败')));
         }
       } else {
         showError(res);
       }
     } catch (e) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(e, t('支付请求失败')));
     } finally {
       setPaymentLoading(false);
     }
@@ -489,7 +487,10 @@ const TopUp = ({ embedded = false }) => {
           setAmount(parseFloat(data));
         } else {
           setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
+          Toast.error({
+            content: '错误：' + getApiMessage(res.data, t('获取金额失败')),
+            id: 'getAmount',
+          });
         }
       } else {
         showError(res);
@@ -562,11 +563,11 @@ const TopUp = ({ embedded = false }) => {
           res.data?.data?.billing_preference || pref || previousPref;
         setBillingPreference(normalizedPref);
       } else {
-        showError(res.data?.message || t('更新失败'));
+        showError(getApiMessage(res.data, t('更新失败')));
         setBillingPreference(previousPref);
       }
     } catch (e) {
-      showError(t('请求失败'));
+      showError(getApiMessage(e, t('请求失败')));
       setBillingPreference(previousPref);
     }
   };
@@ -798,7 +799,10 @@ const TopUp = ({ embedded = false }) => {
           setAmount(parseFloat(data));
         } else {
           setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
+          Toast.error({
+            content: '错误：' + getApiMessage(res.data, t('获取金额失败')),
+            id: 'getAmount',
+          });
         }
       } else {
         showError(res);
@@ -824,7 +828,10 @@ const TopUp = ({ embedded = false }) => {
           setAmount(parseFloat(data));
         } else {
           setAmount(0);
-          Toast.error({ content: '错误：' + data, id: 'getAmount' });
+          Toast.error({
+            content: '错误：' + getApiMessage(res.data, t('获取金额失败')),
+            id: 'getAmount',
+          });
         }
       } else {
         showError(res);

@@ -31,6 +31,8 @@ For commercial licensing, please contact support@quantumnous.com
 // axios' `res.data`), clock and limits are injected so tests drive everything
 // deterministically.
 
+import { getApiMessage } from '../../helpers/apiMessage.js';
+
 export const PLAN_QUOTA_TTL_MS = 30000;
 export const PLAN_QUOTA_FAILED_COOLDOWN_MS = 60000;
 export const PLAN_QUOTA_MAX_CONCURRENCY = 3;
@@ -140,7 +142,10 @@ export const createPlanQuotaStore = ({
         status: PLAN_QUOTA_STATUS.ERROR,
         loading: false,
         data: null,
-        error: 'Failed to fetch plan usage',
+        error: getApiMessage(
+          error?.response?.data,
+          'Failed to fetch plan usage',
+        ),
         fetchedAt: now(),
         failedAt: now(),
         cacheHit: false,
@@ -164,7 +169,7 @@ export const createPlanQuotaStore = ({
         status: PLAN_QUOTA_STATUS.ERROR,
         loading: false,
         data: null,
-        error: payload.message || 'Failed to fetch plan usage',
+        error: getApiMessage(payload, 'Failed to fetch plan usage'),
         fetchedAt: ts,
         failedAt: ts,
         cacheHit: false,

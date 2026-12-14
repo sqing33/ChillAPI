@@ -30,7 +30,13 @@ import {
   Tooltip,
   Typography,
 } from '@douyinfe/semi-ui';
-import { API, showError, showSuccess, renderQuota } from '../../helpers';
+import {
+  API,
+  getApiMessage,
+  showError,
+  showSuccess,
+  renderQuota,
+} from '../../helpers';
 import { getCurrencyConfig } from '../../helpers/render';
 import { RefreshCw, Sparkles } from 'lucide-react';
 import SubscriptionPurchaseModal from './modals/SubscriptionPurchaseModal';
@@ -128,14 +134,10 @@ const SubscriptionPlansCard = ({
         showSuccess(t('已打开支付页面'));
         closeBuy();
       } else {
-        const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
-        showError(errorMsg);
+        showError(getApiMessage(res.data, t('支付失败')));
       }
     } catch (e) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(e, t('支付请求失败')));
     } finally {
       setPaying(false);
     }
@@ -156,14 +158,10 @@ const SubscriptionPlansCard = ({
         showSuccess(t('已打开支付页面'));
         closeBuy();
       } else {
-        const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
-        showError(errorMsg);
+        showError(getApiMessage(res.data, t('支付失败')));
       }
     } catch (e) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(e, t('支付请求失败')));
     } finally {
       setPaying(false);
     }
@@ -185,14 +183,10 @@ const SubscriptionPlansCard = ({
         showSuccess(t('已发起支付'));
         closeBuy();
       } else {
-        const errorMsg =
-          typeof res.data?.data === 'string'
-            ? res.data.data
-            : res.data?.message || t('支付失败');
-        showError(errorMsg);
+        showError(getApiMessage(res.data, t('支付失败')));
       }
     } catch (e) {
-      showError(t('支付请求失败'));
+      showError(getApiMessage(e, t('支付请求失败')));
     } finally {
       setPaying(false);
     }

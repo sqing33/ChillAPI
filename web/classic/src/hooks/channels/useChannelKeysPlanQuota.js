@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useEffect, useRef, useState } from 'react';
 import { API } from '../../helpers';
 import { KEYS_PLAN_QUOTA_TTL_MS } from './planQuotaFormat';
+import { getApiMessage } from '../../helpers/apiMessage.js';
 
 // Module-level 30s cache keyed by `${channelId}:${keyIndexesKey}` so
 // remounts and pagination flips within the TTL do not refetch. Entries hold
@@ -62,7 +63,7 @@ const stateFromPayload = (payload, fetchedAt) => {
     status: 'error',
     loading: false,
     data: null,
-    error: payload?.message || 'Failed to fetch plan usage',
+    error: getApiMessage(payload, 'Failed to fetch plan usage'),
     fetchedAt,
   };
 };
@@ -117,7 +118,10 @@ export const useChannelKeysPlanQuota = ({ channelId, keyIndexes, enabled }) => {
           status: 'error',
           loading: false,
           data: null,
-          error: error?.message || 'Failed to fetch plan usage',
+          error: getApiMessage(
+            error?.response?.data,
+            error?.message || 'Failed to fetch plan usage',
+          ),
           fetchedAt: Date.now(),
         };
         responseCache.set(cacheKey, { state: next, fetchedAt: next.fetchedAt });
