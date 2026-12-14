@@ -55,6 +55,7 @@ const ChannelsTable = (channelsData) => {
     setShowEditTag,
     setEditingTag,
     copySelectedChannel,
+    openCopyChannel,
     refresh,
     checkOllamaVersion,
     // Multi-key management
@@ -84,6 +85,7 @@ const ChannelsTable = (channelsData) => {
       setShowEditTag,
       setEditingTag,
       copySelectedChannel,
+      openCopyChannel,
       refresh,
       activePage,
       channels,
@@ -110,6 +112,7 @@ const ChannelsTable = (channelsData) => {
     setShowEditTag,
     setEditingTag,
     copySelectedChannel,
+    openCopyChannel,
     refresh,
     activePage,
     channels,

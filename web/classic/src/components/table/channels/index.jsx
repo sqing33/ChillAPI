@@ -34,6 +34,7 @@ import EditChannelModal from './modals/EditChannelModal';
 import EditTagModal from './modals/EditTagModal';
 import MultiKeyManageModal from './modals/MultiKeyManageModal';
 import ChannelUpstreamUpdateModal from './modals/ChannelUpstreamUpdateModal';
+import CopyChannelModal from './modals/CopyChannelModal';
 import { createCardProPagination } from '../../../helpers/utils';
 
 const ChannelsPage = () => {
@@ -67,6 +68,16 @@ const ChannelsPage = () => {
         onCancel={() => channelsData.setShowMultiKeyManageModal(false)}
         channel={channelsData.currentMultiKeyChannel}
         onRefresh={channelsData.refresh}
+      />
+      <CopyChannelModal
+        visible={channelsData.showCopyModal}
+        channel={channelsData.copyingChannel}
+        existingNames={(channelsData.channels || []).map((item) => item.name)}
+        loading={channelsData.copyChannelLoading}
+        onCancel={channelsData.closeCopyChannel}
+        onConfirm={(options) =>
+          channelsData.copySelectedChannel(channelsData.copyingChannel, options)
+        }
       />
       <ChannelUpstreamUpdateModal
         visible={channelsData.showUpstreamUpdateModal}

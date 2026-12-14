@@ -322,6 +322,7 @@ export const getChannelsColumns = ({
   setShowEditTag,
   setEditingTag,
   copySelectedChannel,
+  openCopyChannel,
   refresh,
   activePage,
   channels,
@@ -748,11 +749,15 @@ export const getChannelsColumns = ({
               name: t('复制'),
               type: 'tertiary',
               onClick: () => {
-                Modal.confirm({
-                  title: t('确定是否要复制此渠道？'),
-                  content: t('复制渠道的所有信息'),
-                  onOk: () => copySelectedChannel(record),
-                });
+                if (openCopyChannel) {
+                  openCopyChannel(record);
+                } else {
+                  Modal.confirm({
+                    title: t('确定是否要复制此渠道？'),
+                    content: t('复制渠道的所有信息'),
+                    onOk: () => copySelectedChannel(record),
+                  });
+                }
               },
             },
           ];

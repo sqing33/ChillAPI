@@ -150,6 +150,9 @@ export const useChannelsData = () => {
   const [showEdit, setShowEdit] = useState(false);
   const [enableBatchDelete, setEnableBatchDelete] = useState(false);
   const [editingChannel, setEditingChannel] = useState({ id: undefined });
+  const [showCopyModal, setShowCopyModal] = useState(false);
+  const [copyingChannel, setCopyingChannel] = useState(null);
+  const [copyChannelLoading, setCopyChannelLoading] = useState(false);
   const [showEditTag, setShowEditTag] = useState(false);
   const [editingTag, setEditingTag] = useState('');
   const [selectedChannels, setSelectedChannels] = useState([]);
@@ -782,11 +785,31 @@ export const useChannelsData = () => {
   };
 
   // Copy channel
-  const copySelectedChannel = async (record) => {
+  const openCopyChannel = (record) => {
+    setCopyingChannel(record);
+    setShowCopyModal(true);
+  };
+
+  const closeCopyChannel = () => {
+    setShowCopyModal(false);
+    setCopyingChannel(null);
+  };
+
+  const copySelectedChannel = async (
+    record,
+    options = { suffix: '_copy', reset_balance: true },
+  ) => {
     try {
-      const res = await API.post(`/api/channel/copy/${record.id}`);
+      setCopyChannelLoading(true);
+      const res = await API.post(`/api/channel/copy/${record.id}`, null, {
+        params: {
+          suffix: options.suffix ?? '_copy',
+          reset_balance: options.reset_balance ?? true,
+        },
+      });
       if (res?.data?.success) {
         showSuccess(t('渠道复制成功'));
+        closeCopyChannel();
         await refresh();
       } else {
         showError(res?.data?.message || t('渠道复制失败'));
@@ -796,6 +819,8 @@ export const useChannelsData = () => {
         t('渠道复制失败: ') +
           (error?.response?.data?.message || error?.message || error),
       );
+    } finally {
+      setCopyChannelLoading(false);
     }
   };
 
@@ -1459,6 +1484,11 @@ export const useChannelsData = () => {
     handlePageChange,
     handlePageSizeChange,
     copySelectedChannel,
+    showCopyModal,
+    copyingChannel,
+    copyChannelLoading,
+    openCopyChannel,
+    closeCopyChannel,
     updateChannelProperty,
     submitTagEdit,
     closeEdit,
