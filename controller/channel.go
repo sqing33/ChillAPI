@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/common/concurrency"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
@@ -76,6 +77,27 @@ func clearChannelInfo(channel *model.Channel) {
 	if channel.ChannelInfo.IsMultiKey {
 		channel.ChannelInfo.MultiKeyDisabledReason = nil
 		channel.ChannelInfo.MultiKeyDisabledTime = nil
+	}
+}
+
+// attachChannelConcurrency fills in the live in-flight request count for each
+// listed channel. It is best effort: a Redis outage leaves every count at zero
+// rather than failing the list.
+func attachChannelConcurrency(channels []*model.Channel) {
+	if len(channels) == 0 {
+		return
+	}
+	ids := make([]int, 0, len(channels))
+	for _, channel := range channels {
+		if channel != nil {
+			ids = append(ids, channel.Id)
+		}
+	}
+	counts := concurrency.BatchCount(concurrency.DimensionChannel, ids)
+	for _, channel := range channels {
+		if channel != nil {
+			channel.CurrentConcurrency = counts[channel.Id]
+		}
 	}
 }
 
@@ -268,6 +290,10 @@ func GetAllChannels(c *gin.Context) {
 				common.ApiErrorT(c, "Failed to fetch channels with this tag. Please try again later")
 				return
 			}
+			if sortOptions.HasConcurrency() {
+				// 并发数在 Redis 里，只能在标签分组内按实时并发内存排序
+				tagChannels = model.SortChannelsInMemory(tagChannels, sortOptions, 0, -1)
+			}
 			channelData = append(channelData, tagChannels...)
 		}
 	} else {
@@ -277,21 +303,36 @@ func GetAllChannels(c *gin.Context) {
 			return
 		}
 
-		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter)).
-			Limit(pageInfo.GetPageSize()).
-			Offset(pageInfo.GetStartIdx()).
-			Omit("key").
-			Find(&channelData).Error
-		if err != nil {
-			common.SysError(common.LogText("failed to get channels: %s", err.Error()))
-			common.ApiErrorT(c, "Failed to fetch channels. Please try again later")
-			return
+		listQuery := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter))
+		if sortOptions.HasConcurrency() {
+			// 并发数存在 Redis 而不是数据库，无法下推成 ORDER BY：取全量后按完整排序链
+			// 在内存排序再分页。少了这个分支，Apply 会静默回落到 priority DESC。
+			var all []*model.Channel
+			if err := listQuery.Omit("key").Find(&all).Error; err != nil {
+				common.SysError(common.LogText("failed to get channels: %s", err.Error()))
+				common.ApiErrorT(c, "Failed to fetch channels. Please try again later")
+				return
+			}
+			channelData = model.SortChannelsInMemory(all, sortOptions,
+				pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+		} else {
+			err := listQuery.
+				Limit(pageInfo.GetPageSize()).
+				Offset(pageInfo.GetStartIdx()).
+				Omit("key").
+				Find(&channelData).Error
+			if err != nil {
+				common.SysError(common.LogText("failed to get channels: %s", err.Error()))
+				common.ApiErrorT(c, "Failed to fetch channels. Please try again later")
+				return
+			}
 		}
 	}
 
 	for _, datum := range channelData {
 		clearChannelInfo(datum)
 	}
+	attachChannelConcurrency(channelData)
 
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
@@ -419,6 +460,9 @@ func SearchChannels(c *gin.Context) {
 					common.ApiError(c, err)
 					return
 				}
+				if sortOptions.HasConcurrency() {
+					tagChannels = model.SortChannelsInMemory(tagChannels, sortOptions, 0, -1)
+				}
 				channelData = append(channelData, tagChannels...)
 			}
 		}
@@ -487,6 +531,7 @@ func SearchChannels(c *gin.Context) {
 	for _, datum := range pagedData {
 		clearChannelInfo(datum)
 	}
+	attachChannelConcurrency(pagedData)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

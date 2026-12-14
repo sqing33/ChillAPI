@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -9,11 +10,13 @@ import (
 	"fmt"
 	"math/rand"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/common/concurrency"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -64,6 +67,9 @@ type Channel struct {
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
+	// CurrentConcurrency is the number of in-flight relay requests observed for
+	// this channel at list time. It is server-computed and never persisted.
+	CurrentConcurrency int `json:"current_concurrency" gorm:"-"`
 	// BalanceDetail is the last balance query in channel responses; see
 	// GetBalanceDetail.
 	BalanceDetail *ChannelBalanceDetail `json:"balance_detail,omitempty" gorm:"-"`
@@ -84,11 +90,25 @@ type ChannelInfo struct {
 	MultiKeyPriority map[int]int `json:"multi_key_priority,omitempty"`
 }
 
+// ChannelSortOptions 描述渠道列表的多级排序链。
+//
+// SortBy 允许携带多级排序（前端拖动优先级后取前若干个维度），Apply 会按顺序
+// 依次追加 ORDER BY。并发维度不在数据库里，无法下推，命中它时由
+// SortChannelsInMemory 接管内存排序。
 type ChannelSortOptions struct {
+	// SortBy 是逗号分隔的排序链，例如 "name,concurrency"。为空表示不指定。
 	SortBy    string
 	SortOrder string
 	IDSort    bool
 }
+
+// ChannelSortByConcurrency 是虚拟排序列：并发数存在 Redis 而非数据库，
+// 命中它时改走内存排序，见 SortChannelsInMemory。
+const ChannelSortByConcurrency = "concurrency"
+
+// ChannelSortMaxLevels 限制排序链长度，与前端「取优先级前 N 个」一致，
+// 避免恶意请求构造超长 ORDER BY。
+const ChannelSortMaxLevels = 2
 
 var channelSortColumns = map[string]string{
 	"id":            "id",
@@ -99,13 +119,79 @@ var channelSortColumns = map[string]string{
 	"test_time":     "test_time",
 }
 
+// channelSortAscending 声明各维度「自然的」排序方向。
+//
+// 排序链里的每一级各自使用自己的方向，而不是共用一个全局 sort_order：
+// 名称是字典序，升序（A→Z）才符合直觉；并发、ID、优先级都是「大的/新的在前」
+// 更有用。共用方向会让 name,concurrency 这种组合把名称排成 Z→A。
+//
+// 未列出的维度默认降序。
+var channelSortAscending = map[string]bool{
+	"name": true,
+}
+
+// sortLevel 是排序链上的一级：维度 + 该级自己的方向。
+type sortLevel struct {
+	column string
+	asc    bool
+}
+
+// isConcurrency 判断该级是否是并发维度（虚拟列，不在数据库里）。
+func (level sortLevel) isConcurrency() bool {
+	return level.column == ChannelSortByConcurrency
+}
+
+// sortLevels 把 SortBy 解析成有序、去重、长度受限的排序级列表。
+// 每级的方向优先取请求显式给出的 sort_order（仅当链长为 1 时才有意义），
+// 否则用该维度的自然方向。
+func (options ChannelSortOptions) sortLevels() []sortLevel {
+	if options.SortBy == "" {
+		return nil
+	}
+	columns := make([]string, 0, ChannelSortMaxLevels)
+	seen := make(map[string]bool, ChannelSortMaxLevels)
+	for raw := range strings.SplitSeq(options.SortBy, ",") {
+		column := strings.ToLower(strings.TrimSpace(raw))
+		if column == "" || seen[column] {
+			continue
+		}
+		if column != ChannelSortByConcurrency {
+			if _, ok := channelSortColumns[column]; !ok {
+				continue
+			}
+		}
+		seen[column] = true
+		columns = append(columns, column)
+		if len(columns) == ChannelSortMaxLevels {
+			break
+		}
+	}
+
+	// 单级排序时尊重调用方显式指定的方向（前端「名称排序」按钮靠它升序）；
+	// 多级排序时各级用自然方向，否则一个全局方向会把某一级排反。
+	explicitAsc := options.SortOrder == "asc"
+	single := len(columns) == 1
+
+	levels := make([]sortLevel, 0, len(columns))
+	for _, column := range columns {
+		asc := channelSortAscending[column]
+		if single {
+			asc = explicitAsc
+		}
+		levels = append(levels, sortLevel{column: column, asc: asc})
+	}
+	return levels
+}
+
+// HasConcurrency 判断排序链里是否含并发维度。命中时必须走内存排序。
+func (options ChannelSortOptions) HasConcurrency() bool {
+	return slices.ContainsFunc(options.sortLevels(), sortLevel.isConcurrency)
+}
+
 func NewChannelSortOptions(sortBy string, sortOrder string, idSort bool) ChannelSortOptions {
 	normalizedSortBy := strings.ToLower(strings.TrimSpace(sortBy))
 	normalizedSortOrder := strings.ToLower(strings.TrimSpace(sortOrder))
-	if _, ok := channelSortColumns[normalizedSortBy]; !ok {
-		normalizedSortBy = ""
-		normalizedSortOrder = ""
-	} else if normalizedSortOrder != "asc" {
+	if normalizedSortOrder != "asc" {
 		normalizedSortOrder = "desc"
 	}
 
@@ -117,16 +203,27 @@ func NewChannelSortOptions(sortBy string, sortOrder string, idSort bool) Channel
 }
 
 func (options ChannelSortOptions) Apply(query *gorm.DB) *gorm.DB {
-	if columnName, ok := channelSortColumns[options.SortBy]; ok {
+	// 逐级追加 ORDER BY，每级用它自己的方向。并发维度跳过：它由
+	// SortChannelsInMemory 处理，这里的 SQL 排序只负责数据库列。
+	applied := false
+	for _, level := range options.sortLevels() {
+		columnName, ok := channelSortColumns[level.column]
+		if !ok {
+			continue
+		}
 		column := clause.Column{Name: columnName}
 		if columnName == "priority" {
 			// Routing treats a missing priority as zero on every database.
 			column = clause.Column{Name: "COALESCE(priority, 0)", Raw: true}
 		}
-		return query.Order(clause.OrderByColumn{
+		query = query.Order(clause.OrderByColumn{
 			Column: column,
-			Desc:   options.SortOrder != "asc",
-		}).Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true})
+			Desc:   !level.asc,
+		})
+		applied = true
+	}
+	if applied {
+		return query.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true})
 	}
 	if options.IDSort {
 		return query.Order(clause.OrderByColumn{
@@ -138,6 +235,82 @@ func (options ChannelSortOptions) Apply(query *gorm.DB) *gorm.DB {
 		Column: clause.Column{Name: "COALESCE(priority, 0)", Raw: true},
 		Desc:   true,
 	}).Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true})
+}
+
+// SortChannelsInMemory 按完整排序链在内存里重排渠道并分页。
+//
+// 并发数来自 Redis，无法用 SQL ORDER BY，因此只要排序链里出现并发维度，
+// 就必须取出全部候选行后在内存里按链逐级比较。渠道数量在管理员列表场景
+// 有限，全量取行可接受。
+//
+// 不含并发维度时调用方应直接用 Apply 下推 SQL，不要走这里。
+func SortChannelsInMemory(channels []*Channel, options ChannelSortOptions, startIdx int, num int) []*Channel {
+	levels := options.sortLevels()
+	if len(levels) == 0 {
+		// 无排序链时沿用列表默认：优先级降序
+		levels = []sortLevel{{column: "priority", asc: false}}
+	}
+
+	var counts map[int]int
+	if options.HasConcurrency() {
+		ids := make([]int, 0, len(channels))
+		for _, channel := range channels {
+			ids = append(ids, channel.Id)
+		}
+		counts = concurrency.BatchCount(concurrency.DimensionChannel, ids)
+	}
+
+	sorted := make([]*Channel, len(channels))
+	copy(sorted, channels)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		// 逐级比较，每级用它自己的方向：只有当某一级相等时才看下一级。
+		for _, level := range levels {
+			cmp := compareChannelsByLevel(sorted[i], sorted[j], level.column, counts)
+			if cmp == 0 {
+				continue
+			}
+			if level.asc {
+				return cmp < 0
+			}
+			return cmp > 0
+		}
+		return false
+	})
+
+	if startIdx >= len(sorted) {
+		return []*Channel{}
+	}
+	end := len(sorted)
+	if num >= 0 && startIdx+num < end {
+		end = startIdx + num
+	}
+	return sorted[startIdx:end]
+}
+
+// compareChannelsByLevel 返回 a 相对 b 的大小（>0 表示 a 更大）。
+// counts 为 nil 时表示排序链不含并发维度。
+func compareChannelsByLevel(a *Channel, b *Channel, level string, counts map[int]int) int {
+	if level == ChannelSortByConcurrency {
+		if counts == nil {
+			return 0
+		}
+		return counts[a.Id] - counts[b.Id]
+	}
+	switch level {
+	case "id":
+		return a.Id - b.Id
+	case "name":
+		return strings.Compare(a.Name, b.Name)
+	case "balance":
+		return cmp.Compare(a.Balance, b.Balance)
+	case "response_time":
+		return cmp.Compare(a.ResponseTime, b.ResponseTime)
+	case "test_time":
+		return cmp.Compare(a.TestTime, b.TestTime)
+	default:
+		// Priority 是 *int64，nil 视作 0（与数据库 default:0 一致）
+		return cmp.Compare(a.GetPriority(), b.GetPriority())
+	}
 }
 
 func resolveChannelSortOptions(idSort bool, sortOptions []ChannelSortOptions) ChannelSortOptions {
@@ -469,6 +642,21 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 	var channels []*Channel
 	var err error
 	order := resolveChannelSortOptions(idSort, sortOptions)
+	if order.HasConcurrency() {
+		// 并发数在 Redis 里，先取全量再内存排序分页
+		query := DB
+		if !selectAll {
+			query = query.Omit("key")
+		}
+		var all []*Channel
+		if err = order.Apply(query).Find(&all).Error; err != nil {
+			return nil, err
+		}
+		if selectAll {
+			return SortChannelsInMemory(all, order, 0, -1), nil
+		}
+		return SortChannelsInMemory(all, order, startIdx, num), nil
+	}
 	if selectAll {
 		err = order.Apply(DB).Find(&channels).Error
 	} else {
@@ -483,6 +671,13 @@ func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...Ch
 	query := order.Apply(DB.Where("tag = ?", tag))
 	if !selectAll {
 		query = query.Omit("key")
+	}
+	if order.HasConcurrency() {
+		var all []*Channel
+		if err := query.Find(&all).Error; err != nil {
+			return nil, err
+		}
+		return SortChannelsInMemory(all, order, 0, -1), nil
 	}
 	err := query.Find(&channels).Error
 	return channels, err
@@ -514,6 +709,13 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 	baseQuery = ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
 
 	// 执行查询
+	if order.HasConcurrency() {
+		var all []*Channel
+		if err := order.Apply(baseQuery).Find(&all).Error; err != nil {
+			return nil, err
+		}
+		return SortChannelsInMemory(all, order, 0, -1), nil
+	}
 	err := order.Apply(baseQuery).Find(&channels).Error
 	if err != nil {
 		return nil, err
