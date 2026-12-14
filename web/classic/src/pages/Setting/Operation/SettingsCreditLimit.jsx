@@ -28,6 +28,18 @@ import {
   showWarning,
 } from '../../../helpers';
 
+const isValidNonNegativeNumber = (value) => {
+  if (value === '' || value === null || value === undefined) return false;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0;
+};
+
+const isValidPositiveNumber = (value) => {
+  if (value === '' || value === null || value === undefined) return false;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0;
+};
+
 export default function SettingsCreditLimit(props) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -37,6 +49,8 @@ export default function SettingsCreditLimit(props) {
     QuotaForInviter: '',
     QuotaForInvitee: '',
     'quota_setting.enable_free_model_pre_consume': true,
+    'quota_setting.pre_consume_multiplier': 1,
+    'quota_setting.trust_quota_usd': 10,
   });
   const refForm = useRef();
   const [inputsRow, setInputsRow] = useState(inputs);
@@ -45,6 +59,14 @@ export default function SettingsCreditLimit(props) {
     props.options?.['payment_setting.compliance_confirmed'] === 'true';
 
   function onSubmit() {
+    if (!isValidPositiveNumber(inputs['quota_setting.pre_consume_multiplier'])) {
+      showError(t('输入预消耗倍率必须为大于 0 的数字'));
+      return;
+    }
+    if (!isValidNonNegativeNumber(inputs['quota_setting.trust_quota_usd'])) {
+      showError(t('钱包免预扣门槛必须为大于等于 0 的数字'));
+      return;
+    }
     const updateArray = compareObjects(inputs, inputsRow);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
@@ -179,6 +201,58 @@ export default function SettingsCreditLimit(props) {
                     setInputs({
                       ...inputs,
                       QuotaForInvitee: String(value),
+                    })
+                  }
+                />
+              </Col>
+            </Row>
+            <Row gutter={16}>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  label={t('输入预消耗倍率')}
+                  field={'quota_setting.pre_consume_multiplier'}
+                  step={0.1}
+                  min={0}
+                  placeholder={'1'}
+                  extraText={t(
+                    '按预计输入费用乘以该值预留额度，不估算输出 tokens。默认值为 1，支持 0.5、1.5 等正小数；最终按实际用量结算，按次计费与任务价格不受影响。',
+                  )}
+                  rules={[
+                    {
+                      validator: (rule, value) =>
+                        isValidPositiveNumber(value),
+                      message: t('必须为大于 0 的数字'),
+                    },
+                  ]}
+                  onChange={(value) =>
+                    setInputs({
+                      ...inputs,
+                      'quota_setting.pre_consume_multiplier': String(value),
+                    })
+                  }
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  label={t('钱包免预扣门槛（USD）')}
+                  field={'quota_setting.trust_quota_usd'}
+                  step={0.1}
+                  min={0}
+                  placeholder={'10'}
+                  extraText={t(
+                    '钱包余额与受限 API 令牌余额均超过该金额时跳过预消耗；设为 0 表示始终预消耗。订阅和异步任务始终预留额度。',
+                  )}
+                  rules={[
+                    {
+                      validator: (rule, value) =>
+                        isValidNonNegativeNumber(value),
+                      message: t('必须为大于等于 0 的数字'),
+                    },
+                  ]}
+                  onChange={(value) =>
+                    setInputs({
+                      ...inputs,
+                      'quota_setting.trust_quota_usd': String(value),
                     })
                   }
                 />
