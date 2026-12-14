@@ -38,6 +38,10 @@ import {
   showWarning,
 } from '../../../helpers';
 import { useTranslation } from 'react-i18next';
+import {
+  SettingsEditModeToggle,
+  SettingsJsonTextArea,
+} from '../../../components/settings/SettingsVisualJsonEditor';
 
 const { Text } = Typography;
 
@@ -89,6 +93,93 @@ const stringifyGalleryImages = (items) =>
     2,
   );
 
+const DRAWING_BOOLEAN_KEYS = [
+  'DrawingEnabled',
+  'MjNotifyEnabled',
+  'MjAccountFilterEnabled',
+  'MjForwardUrlEnabled',
+  'MjModeClearEnabled',
+  'MjActionCheckSuccessEnabled',
+];
+
+const parseDrawingSettingsJson = (value) => {
+  const target = value && String(value).trim() ? String(value) : '{}';
+  let parsed;
+  try {
+    parsed = JSON.parse(target);
+  } catch {
+    return { ok: false, reason: 'invalid-json' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, reason: 'not-object' };
+  }
+  const nextInputs = { ...DEFAULT_INPUTS };
+  for (const key of DRAWING_BOOLEAN_KEYS) {
+    if (key in parsed) {
+      if (typeof parsed[key] !== 'boolean') {
+        return { ok: false, reason: 'invalid-boolean', field: key };
+      }
+      nextInputs[key] = parsed[key];
+    }
+  }
+  if ('HomePageMode' in parsed) {
+    if (!['image_showcase', 'custom_content'].includes(parsed.HomePageMode)) {
+      return { ok: false, reason: 'invalid-home-page-mode' };
+    }
+    nextInputs.HomePageMode = parsed.HomePageMode;
+  }
+  if ('HomeGalleryImages' in parsed) {
+    if (!Array.isArray(parsed.HomeGalleryImages)) {
+      return { ok: false, reason: 'gallery-not-array' };
+    }
+    if (
+      !parsed.HomeGalleryImages.every(
+        (item) => item && typeof item === 'object' && !Array.isArray(item),
+      )
+    ) {
+      return { ok: false, reason: 'gallery-item-not-object' };
+    }
+    nextInputs.HomeGalleryImages = stringifyGalleryImages(
+      parsed.HomeGalleryImages,
+    );
+  }
+  return {
+    ok: true,
+    inputs: nextInputs,
+    galleryItems: parseGalleryImages(nextInputs.HomeGalleryImages),
+  };
+};
+
+const buildDrawingJsonDraft = (currentInputs) =>
+  JSON.stringify(
+    {
+      ...currentInputs,
+      HomeGalleryImages: parseGalleryImages(currentInputs.HomeGalleryImages),
+    },
+    null,
+    2,
+  );
+
+const formatDrawingJsonError = (t, validation) => {
+  if (!validation || validation.ok) return '';
+  switch (validation.reason) {
+    case 'invalid-json':
+      return t('不是合法的 JSON 字符串');
+    case 'not-object':
+      return t('JSON 必须是对象');
+    case 'invalid-boolean':
+      return t('字段 {{field}} 必须是布尔值', { field: validation.field });
+    case 'invalid-home-page-mode':
+      return t('HomePageMode 只能为 image_showcase 或 custom_content');
+    case 'gallery-not-array':
+      return t('HomeGalleryImages 必须是数组');
+    case 'gallery-item-not-object':
+      return t('HomeGalleryImages 的每一项必须是对象');
+    default:
+      return t('JSON 格式不正确');
+  }
+};
+
 export default function SettingsDrawing(props) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
@@ -97,6 +188,13 @@ export default function SettingsDrawing(props) {
   const [inputsRow, setInputsRow] = useState(inputs);
   const [galleryItems, setGalleryItems] = useState([]);
   const [gallerySearch, setGallerySearch] = useState('');
+  const [editMode, setEditMode] = useState('visual');
+  const [jsonDraft, setJsonDraft] = useState('{}');
+
+  const jsonValidation = useMemo(
+    () => parseDrawingSettingsJson(jsonDraft),
+    [jsonDraft],
+  );
 
   const filteredGalleryItems = useMemo(() => {
     const keyword = gallerySearch.trim().toLowerCase();
@@ -129,15 +227,63 @@ export default function SettingsDrawing(props) {
     );
   };
 
+  const applyJsonValidation = (validation) => {
+    setInputs(validation.inputs);
+    setGalleryItems(validation.galleryItems);
+    refForm.current?.setValues(validation.inputs);
+  };
+
+  const switchToJsonMode = () => {
+    setJsonDraft(buildDrawingJsonDraft(inputs));
+    setEditMode('json');
+  };
+
+  const switchToVisualMode = () => {
+    if (!jsonValidation.ok) {
+      showError(formatDrawingJsonError(t, jsonValidation));
+      return;
+    }
+    applyJsonValidation(jsonValidation);
+    setEditMode('visual');
+  };
+
+  const handleEditModeChange = (mode) => {
+    if (mode === editMode) return;
+    if (mode === 'json') {
+      switchToJsonMode();
+    } else {
+      switchToVisualMode();
+    }
+  };
+
   function onSubmit() {
-    const updateArray = compareObjects(inputs, inputsRow);
+    let effectiveInputs = inputs;
+    let baselineInputs = inputsRow;
+    if (editMode === 'json') {
+      if (!jsonValidation.ok) {
+        showError(formatDrawingJsonError(t, jsonValidation));
+        return;
+      }
+      effectiveInputs = jsonValidation.inputs;
+      baselineInputs = {
+        ...inputsRow,
+        HomeGalleryImages: stringifyGalleryImages(
+          parseGalleryImages(inputsRow.HomeGalleryImages),
+        ),
+      };
+      setInputs(effectiveInputs);
+      setGalleryItems(jsonValidation.galleryItems);
+      refForm.current?.setValues(effectiveInputs);
+      setJsonDraft(buildDrawingJsonDraft(effectiveInputs));
+    }
+    const updateArray = compareObjects(effectiveInputs, baselineInputs);
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
     const requestQueue = updateArray.map((item) => {
       let value = '';
-      if (typeof inputs[item.key] === 'boolean') {
-        value = String(inputs[item.key]);
+      if (typeof effectiveInputs[item.key] === 'boolean') {
+        value = String(effectiveInputs[item.key]);
       } else {
-        value = inputs[item.key];
+        value = effectiveInputs[item.key];
       }
       return API.put('/api/option/', {
         key: item.key,
@@ -174,6 +320,7 @@ export default function SettingsDrawing(props) {
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
     setGalleryItems(parseGalleryImages(currentInputs.HomeGalleryImages));
+    setJsonDraft(buildDrawingJsonDraft(currentInputs));
     refForm.current?.setValues(currentInputs);
     localStorage.setItem(
       'mj_notify_enabled',
@@ -190,6 +337,14 @@ export default function SettingsDrawing(props) {
           style={{ marginBottom: 15 }}
         >
           <Form.Section text={t('绘图设置')}>
+            <div className='flex flex-wrap items-center justify-between gap-2 mb-3'>
+              <SettingsEditModeToggle
+                value={editMode}
+                onChange={handleEditModeChange}
+              />
+            </div>
+            {editMode === 'visual' ? (
+              <>
             <Row gutter={16}>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
                 <Form.Switch
@@ -445,19 +600,29 @@ export default function SettingsDrawing(props) {
                 )}
               </div>
 
-              <div className='mt-4 flex flex-col gap-2'>
-                <Text strong>{t('图集 JSON')}</Text>
-                <TextArea
-                  autosize={{ minRows: 5, maxRows: 10 }}
-                  placeholder='[{"imageUrl":"https://...","title":"..."}]'
-                  value={inputs.HomeGalleryImages}
-                  onChange={(value) => {
-                    updateInputs({ HomeGalleryImages: value });
-                    setGalleryItems(parseGalleryImages(value));
-                  }}
-                />
-              </div>
             </div>
+              </>
+            ) : (
+              <div className='flex flex-col gap-2'>
+                <Text strong>{t('JSON 数据')}</Text>
+                <SettingsJsonTextArea
+                  value={jsonDraft}
+                  onChange={setJsonDraft}
+                  placeholder='{"DrawingEnabled":false,"MjNotifyEnabled":false,"HomePageMode":"image_showcase","HomeGalleryImages":[]}'
+                  minRows={12}
+                  maxRows={28}
+                />
+                {jsonValidation.ok ? (
+                  <Text type='tertiary' size='small'>
+                    {t('可视化与 JSON 模式共用同一份数据，切换模式会自动同步。')}
+                  </Text>
+                ) : (
+                  <Text type='danger' size='small'>
+                    {formatDrawingJsonError(t, jsonValidation)}
+                  </Text>
+                )}
+              </div>
+            )}
             <Row>
               <Button size='default' onClick={onSubmit}>
                 {t('保存绘图设置')}

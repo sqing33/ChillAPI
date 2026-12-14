@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   Button,
   Space,
@@ -37,6 +37,13 @@ import {
 import { Plus, Edit, Trash2, Save, HelpCircle } from 'lucide-react';
 import { API, showError, showSuccess } from '../../../helpers';
 import { useTranslation } from 'react-i18next';
+import {
+  SettingsEditModeToggle,
+  SettingsJsonTextArea,
+  ensureItemIds,
+  formatJsonValidationError,
+  parseJsonSettingsArray,
+} from '../../../components/settings/SettingsVisualJsonEditor';
 
 const { Text } = Typography;
 
@@ -58,9 +65,16 @@ const SettingsFAQ = ({ options, refresh }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [editMode, setEditMode] = useState('visual');
+  const [jsonDraft, setJsonDraft] = useState('[]');
 
   // 面板启用状态
   const [panelEnabled, setPanelEnabled] = useState(true);
+
+  const jsonValidation = useMemo(
+    () => parseJsonSettingsArray(jsonDraft, ['question', 'answer']),
+    [jsonDraft],
+  );
 
   const columns = [
     {
@@ -148,9 +162,19 @@ const SettingsFAQ = ({ options, refresh }) => {
   };
 
   const submitFAQ = async () => {
+    let listToSave = faqList;
+    if (editMode === 'json') {
+      if (!jsonValidation.ok) {
+        showError(formatJsonValidationError(t, jsonValidation));
+        return;
+      }
+      listToSave = ensureItemIds(jsonValidation.list);
+      setFaqList(listToSave);
+      setJsonDraft(JSON.stringify(listToSave, null, 2));
+    }
     try {
       setLoading(true);
-      const faqJson = JSON.stringify(faqList);
+      const faqJson = JSON.stringify(listToSave);
       await updateOption('console_setting.faq', faqJson);
       setHasChanges(false);
     } catch (error) {
@@ -158,6 +182,29 @@ const SettingsFAQ = ({ options, refresh }) => {
       showError('常见问答更新失败');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const switchToJsonMode = () => {
+    setJsonDraft(JSON.stringify(faqList, null, 2));
+    setEditMode('json');
+  };
+
+  const switchToVisualMode = () => {
+    if (!jsonValidation.ok) {
+      showError(formatJsonValidationError(t, jsonValidation));
+      return;
+    }
+    setFaqList(ensureItemIds(jsonValidation.list));
+    setEditMode('visual');
+  };
+
+  const handleEditModeChange = (mode) => {
+    if (mode === editMode) return;
+    if (mode === 'json') {
+      switchToJsonMode();
+    } else {
+      switchToVisualMode();
     }
   };
 
@@ -248,9 +295,11 @@ const SettingsFAQ = ({ options, refresh }) => {
         id: item.id || index + 1,
       }));
       setFaqList(listWithIds);
+      setJsonDraft(JSON.stringify(listWithIds, null, 2));
     } catch (error) {
       console.error('解析常见问答失败:', error);
       setFaqList([]);
+      setJsonDraft('[]');
     }
   };
 
@@ -322,26 +371,30 @@ const SettingsFAQ = ({ options, refresh }) => {
 
       <div className='flex flex-col md:flex-row justify-between items-center gap-4 w-full'>
         <div className='flex gap-2 w-full md:w-auto order-2 md:order-1'>
-          <Button
-            theme='light'
-            type='primary'
-            icon={<Plus size={14} />}
-            className='w-full md:w-auto'
-            onClick={handleAddFaq}
-          >
-            {t('添加问答')}
-          </Button>
-          <Button
-            icon={<Trash2 size={14} />}
-            type='danger'
-            theme='light'
-            onClick={handleBatchDelete}
-            disabled={selectedRowKeys.length === 0}
-            className='w-full md:w-auto'
-          >
-            {t('批量删除')}{' '}
-            {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
-          </Button>
+          {editMode === 'visual' && (
+            <>
+              <Button
+                theme='light'
+                type='primary'
+                icon={<Plus size={14} />}
+                className='w-full md:w-auto'
+                onClick={handleAddFaq}
+              >
+                {t('添加问答')}
+              </Button>
+              <Button
+                icon={<Trash2 size={14} />}
+                type='danger'
+                theme='light'
+                onClick={handleBatchDelete}
+                disabled={selectedRowKeys.length === 0}
+                className='w-full md:w-auto'
+              >
+                {t('批量删除')}{' '}
+                {selectedRowKeys.length > 0 && `(${selectedRowKeys.length})`}
+              </Button>
+            </>
+          )}
           <Button
             icon={<Save size={14} />}
             onClick={submitFAQ}
@@ -354,10 +407,16 @@ const SettingsFAQ = ({ options, refresh }) => {
           </Button>
         </div>
 
-        {/* 启用开关 */}
-        <div className='order-1 md:order-2 flex items-center gap-2'>
-          <Switch checked={panelEnabled} onChange={handleToggleEnabled} />
-          <Text>{panelEnabled ? t('已启用') : t('已禁用')}</Text>
+        {/* 编辑模式与启用开关 */}
+        <div className='order-1 md:order-2 flex flex-wrap items-center gap-4'>
+          <SettingsEditModeToggle
+            value={editMode}
+            onChange={handleEditModeChange}
+          />
+          <div className='flex items-center gap-2'>
+            <Switch checked={panelEnabled} onChange={handleToggleEnabled} />
+            <Text>{panelEnabled ? t('已启用') : t('已禁用')}</Text>
+          </div>
         </div>
       </div>
     </div>
@@ -390,44 +449,71 @@ const SettingsFAQ = ({ options, refresh }) => {
   return (
     <>
       <Form.Section text={renderHeader()}>
-        <Table
-          columns={columns}
-          dataSource={getCurrentPageData()}
-          rowSelection={rowSelection}
-          rowKey='id'
-          scroll={{ x: 'max-content' }}
-          pagination={{
-            currentPage: currentPage,
-            pageSize: pageSize,
-            total: faqList.length,
-            showSizeChanger: true,
-            showQuickJumper: true,
-            pageSizeOptions: ['5', '10', '20', '50'],
-            onChange: (page, size) => {
-              setCurrentPage(page);
-              setPageSize(size);
-            },
-            onShowSizeChange: (current, size) => {
-              setCurrentPage(1);
-              setPageSize(size);
-            },
-          }}
-          size='middle'
-          loading={loading}
-          empty={
-            <Empty
-              image={
-                <IllustrationNoResult style={{ width: 150, height: 150 }} />
-              }
-              darkModeImage={
-                <IllustrationNoResultDark style={{ width: 150, height: 150 }} />
-              }
-              description={t('暂无常见问答')}
-              style={{ padding: 30 }}
+        {editMode === 'visual' ? (
+          <Table
+            columns={columns}
+            dataSource={getCurrentPageData()}
+            rowSelection={rowSelection}
+            rowKey='id'
+            scroll={{ x: 'max-content' }}
+            pagination={{
+              currentPage: currentPage,
+              pageSize: pageSize,
+              total: faqList.length,
+              showSizeChanger: true,
+              showQuickJumper: true,
+              pageSizeOptions: ['5', '10', '20', '50'],
+              onChange: (page, size) => {
+                setCurrentPage(page);
+                setPageSize(size);
+              },
+              onShowSizeChange: (current, size) => {
+                setCurrentPage(1);
+                setPageSize(size);
+              },
+            }}
+            size='middle'
+            loading={loading}
+            empty={
+              <Empty
+                image={
+                  <IllustrationNoResult style={{ width: 150, height: 150 }} />
+                }
+                darkModeImage={
+                  <IllustrationNoResultDark
+                    style={{ width: 150, height: 150 }}
+                  />
+                }
+                description={t('暂无常见问答')}
+                style={{ padding: 30 }}
+              />
+            }
+            className='overflow-hidden'
+          />
+        ) : (
+          <div className='flex flex-col gap-2'>
+            <Text strong>{t('JSON 数据')}</Text>
+            <SettingsJsonTextArea
+              value={jsonDraft}
+              onChange={(value) => {
+                setJsonDraft(value);
+                setHasChanges(true);
+              }}
+              placeholder='[{"question":"问题标题","answer":"回答内容"}]'
+              minRows={10}
+              maxRows={24}
             />
-          }
-          className='overflow-hidden'
-        />
+            {jsonValidation.ok ? (
+              <Text type='tertiary' size='small'>
+                {t('可视化与 JSON 模式共用同一份数据，切换模式会自动同步。')}
+              </Text>
+            ) : (
+              <Text type='danger' size='small'>
+                {formatJsonValidationError(t, jsonValidation)}
+              </Text>
+            )}
+          </div>
+        )}
       </Form.Section>
 
       <Modal

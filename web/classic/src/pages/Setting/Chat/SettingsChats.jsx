@@ -46,9 +46,25 @@ import {
   showError,
   showSuccess,
   showWarning,
-  verifyJSON,
 } from '../../../helpers';
 import { useTranslation } from 'react-i18next';
+import { normalizeJsonString } from '../../../components/settings/SettingsVisualJsonEditor';
+
+const isValidChatsConfigJson = (value) => {
+  try {
+    const parsed = JSON.parse(value || '[]');
+    if (!Array.isArray(parsed)) return false;
+    return parsed.every(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        !Array.isArray(item) &&
+        Object.keys(item).length === 1,
+    );
+  } catch {
+    return false;
+  }
+};
 
 export default function SettingsChats(props) {
   const { t } = useTranslation();
@@ -134,7 +150,42 @@ export default function SettingsChats(props) {
       Chats: jsonString,
     }));
     if (refForm.current && editMode === 'json') {
-      refForm.current.setValues({ Chats: jsonString });
+      refForm.current.setValue('Chats', jsonString);
+    }
+  };
+
+  const switchToJsonMode = () => {
+    let jsonString;
+    try {
+      const parsed = JSON.parse(inputs.Chats || '[]');
+      jsonString = Array.isArray(parsed)
+        ? JSON.stringify(parsed, null, 2)
+        : configsToJson(chatConfigs);
+    } catch {
+      jsonString = configsToJson(chatConfigs);
+    }
+    setInputs((prev) => ({
+      ...prev,
+      Chats: jsonString,
+    }));
+    setEditMode('json');
+  };
+
+  const switchToVisualMode = () => {
+    if (!isValidChatsConfigJson(inputs.Chats)) {
+      showError(t('聊天配置必须是对象数组，且每项仅包含一个键值对'));
+      return;
+    }
+    setChatConfigs(jsonToConfigs(inputs.Chats));
+    setEditMode('visual');
+  };
+
+  const handleEditModeChange = (nextMode) => {
+    if (nextMode === editMode) return;
+    if (nextMode === 'json') {
+      switchToJsonMode();
+    } else {
+      switchToVisualMode();
     }
   };
 
@@ -150,15 +201,29 @@ export default function SettingsChats(props) {
         }
       }
 
-      const updateArray = compareObjects(inputs, inputsRow);
+      const currentInputs =
+        editMode === 'json'
+          ? {
+              ...inputs,
+              Chats: normalizeJsonString(inputs.Chats, '[]'),
+            }
+          : inputs;
+      const baselineInputs =
+        editMode === 'json'
+          ? {
+              ...inputsRow,
+              Chats: normalizeJsonString(inputsRow.Chats, '[]'),
+            }
+          : inputsRow;
+      const updateArray = compareObjects(currentInputs, baselineInputs);
       if (!updateArray.length)
         return showWarning(t('你似乎并没有修改什么'));
       const requestQueue = updateArray.map((item) => {
         let value = '';
-        if (typeof inputs[item.key] === 'boolean') {
-          value = String(inputs[item.key]);
+        if (typeof currentInputs[item.key] === 'boolean') {
+          value = String(currentInputs[item.key]);
         } else {
-          value = inputs[item.key];
+          value = currentInputs[item.key];
         }
         return API.put('/api/option/', {
           key: item.key,
@@ -192,12 +257,21 @@ export default function SettingsChats(props) {
     for (let key in props.options) {
       if (Object.keys(inputs).includes(key)) {
         if (key === 'Chats') {
-          const obj = JSON.parse(props.options[key]);
-          currentInputs[key] = JSON.stringify(obj, null, 2);
+          const rawValue = props.options[key];
+          try {
+            const obj = JSON.parse(rawValue || '[]');
+            currentInputs[key] = JSON.stringify(obj, null, 2);
+          } catch (error) {
+            console.error('Chats JSON parse error:', error);
+            currentInputs[key] = rawValue || '[]';
+          }
         } else {
           currentInputs[key] = props.options[key];
         }
       }
+    }
+    if (currentInputs.Chats === undefined) {
+      currentInputs.Chats = '[]';
     }
     setInputs(currentInputs);
     setInputsRow(structuredClone(currentInputs));
@@ -396,17 +470,7 @@ export default function SettingsChats(props) {
             <RadioGroup
               type='button'
               value={editMode}
-              onChange={(e) => {
-                const newMode = e.target.value;
-                setEditMode(newMode);
-
-                // 确保模式切换时数据正确同步
-                setTimeout(() => {
-                  if (newMode === 'json' && refForm.current) {
-                    refForm.current.setValues(inputs);
-                  }
-                }, 100);
-              }}
+              onChange={(e) => handleEditModeChange(e.target.value)}
             >
               <Radio value='visual'>{t('可视化编辑')}</Radio>
               <Radio value='json'>{t('JSON编辑')}</Radio>
@@ -488,18 +552,21 @@ export default function SettingsChats(props) {
             >
               <Form.TextArea
                 label={t('聊天配置')}
-                extraText={''}
                 placeholder={t('为一个 JSON 文本')}
                 field={'Chats'}
                 autosize={{ minRows: 6, maxRows: 12 }}
                 trigger='blur'
                 stopValidateWithError
+                extraText={t(
+                  '数组中的每一项必须是一个仅包含一个键值对的对象：聊天应用名称和 URL 链接。',
+                )}
                 rules={[
                   {
-                    validator: (rule, value) => {
-                      return verifyJSON(value);
-                    },
-                    message: t('不是合法的 JSON 字符串'),
+                    validator: (rule, value) =>
+                      isValidChatsConfigJson(value),
+                    message: t(
+                      '聊天配置必须是对象数组，且每项仅包含一个键值对',
+                    ),
                   },
                 ]}
                 onChange={(value) =>
