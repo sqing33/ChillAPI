@@ -20,10 +20,10 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useMemo } from 'react';
 import { Card, Typography } from '@douyinfe/semi-ui';
 import { VChart } from '@visactor/react-vchart';
-import { useNavigate } from 'react-router-dom';
 import { CHART_CONFIG } from '../../constants/dashboard.constants';
 import { getLobeHubIcon } from '../../helpers';
 import { formatTokens } from './format';
+import { ModelLink, VendorLink } from './EntityLinks';
 
 const { Text } = Typography;
 
@@ -64,8 +64,7 @@ const GrowthText = ({ value, t }) => {
   );
 };
 
-const ModelsSection = ({ data, period, t, periodSlot }) => {
-  const navigate = useNavigate();
+const ModelsSection = ({ data, period, t }) => {
   const history = data?.models_history || { points: [], models: [] };
   const models = data?.models || [];
 
@@ -181,7 +180,6 @@ const ModelsSection = ({ data, period, t, periodSlot }) => {
           </div>
         </div>
         <div className='flex items-center gap-4'>
-          {periodSlot}
           <div className='md:text-right'>
             <span className='font-mono text-xl font-semibold tabular-nums'>
               {formatTokens(totalTokens)}
@@ -220,21 +218,24 @@ const ModelsSection = ({ data, period, t, periodSlot }) => {
                       ? getLobeHubIcon(row.vendor_icon, 20)
                       : null}
                   </span>
-                  <button
-                    type='button'
-                    className='text-sm font-medium truncate cursor-pointer hover:underline bg-transparent border-0 p-0 text-left'
-                    style={{ color: 'var(--semi-color-primary)' }}
-                    onClick={() => navigate('/pricing')}
-                    title={row.model_name}
+                  <ModelLink
+                    modelName={row.model_name}
+                    className='text-sm font-medium truncate'
                   >
                     {row.model_name}
-                  </button>
-                  <span
-                    className='text-xs semi-text-tertiary truncate'
-                    title={row.vendor}
-                  >
-                    {row.vendor}
-                  </span>
+                  </ModelLink>
+                  {row.vendor ? (
+                    <VendorLink
+                      vendor={row.vendor}
+                      className='text-xs truncate'
+                    >
+                      {row.vendor}
+                    </VendorLink>
+                  ) : (
+                    <span className='text-xs semi-text-tertiary truncate'>
+                      -
+                    </span>
+                  )}
                   <span className='font-mono text-sm tabular-nums whitespace-nowrap text-right'>
                     {formatTokens(row.total_tokens)}
                   </span>

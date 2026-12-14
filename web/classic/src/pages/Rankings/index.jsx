@@ -25,11 +25,11 @@ import { UserContext } from '../../context/User';
 import ModelsSection from '../../components/rankings/ModelsSection';
 import MarketShareSection from '../../components/rankings/MarketShareSection';
 import PulseSection from '../../components/rankings/PulseSection';
+import RankingsHero from '../../components/rankings/RankingsHero';
 import {
   RANKINGS_PERIODS,
   useRankingsData,
 } from '../../hooks/rankings/useRankingsData';
-import PeriodTabs from '../../components/rankings/PeriodTabs';
 
 const { Title } = Typography;
 
@@ -65,6 +65,13 @@ const Rankings = () => {
 
   return (
     <div className='px-2 space-y-4'>
+      <RankingsHero
+        period={period}
+        onPeriodChange={setPeriod}
+        periods={RANKINGS_PERIODS}
+        labels={PERIOD_LABELS}
+        t={t}
+      />
       {loading ? (
         <div className='space-y-4'>
           <Skeleton className='!h-[420px] !rounded-xl' active />
@@ -79,20 +86,7 @@ const Rankings = () => {
         </Card>
       ) : (
         <>
-          <ModelsSection
-            data={data}
-            period={period}
-            t={t}
-            periodSlot={
-              <PeriodTabs
-                periods={RANKINGS_PERIODS}
-                labels={PERIOD_LABELS}
-                active={period}
-                onChange={setPeriod}
-                t={t}
-              />
-            }
-          />
+          <ModelsSection data={data} period={period} t={t} />
           <MarketShareSection data={data} period={period} t={t} />
           <PulseSection data={data} t={t} />
         </>

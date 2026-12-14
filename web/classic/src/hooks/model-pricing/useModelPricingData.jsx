@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { useState, useEffect, useContext, useRef, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { API, copy, showError, showInfo, showSuccess } from '../../helpers';
 import { Modal } from '@douyinfe/semi-ui';
@@ -37,7 +38,13 @@ const buildImageModelSettingsMap = (settings = []) =>
 
 export const useModelPricingData = () => {
   const { t } = useTranslation();
-  const [searchValue, setSearchValue] = useState('');
+  const [searchParams] = useSearchParams();
+  const initialModel = searchParams.get('model') || searchParams.get('q') || '';
+  const initialVendor = searchParams.get('vendor') || 'all';
+  const initialGroup = searchParams.get('group') || 'all';
+  const initialTag = searchParams.get('tag') || 'all';
+  const initialEndpoint = searchParams.get('endpoint') || 'all';
+  const [searchValue, setSearchValue] = useState(initialModel);
   const compositionRef = useRef({ isComposition: false });
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [modalImageUrl, setModalImageUrl] = useState('');
@@ -45,11 +52,11 @@ export const useModelPricingData = () => {
   const [selectedGroup, setSelectedGroup] = useState('all');
   const [showModelDetail, setShowModelDetail] = useState(false);
   const [selectedModel, setSelectedModel] = useState(null);
-  const [filterGroup, setFilterGroup] = useState('all'); // 用于 Table 的可用分组筛选，"all" 表示不过滤
+  const [filterGroup, setFilterGroup] = useState(initialGroup); // 用于 Table 的可用分组筛选，"all" 表示不过滤
   const [filterQuotaType, setFilterQuotaType] = useState('all'); // 计费类型筛选: 'all' | 0 | 1
-  const [filterEndpointType, setFilterEndpointType] = useState('all'); // 端点类型筛选: 'all' | string
-  const [filterVendor, setFilterVendor] = useState('all'); // 供应商筛选: 'all' | 'unknown' | string
-  const [filterTag, setFilterTag] = useState('all'); // 模型标签筛选: 'all' | string
+  const [filterEndpointType, setFilterEndpointType] = useState(initialEndpoint); // 端点类型筛选: 'all' | string
+  const [filterVendor, setFilterVendor] = useState(initialVendor); // 供应商筛选: 'all' | 'unknown' | string
+  const [filterTag, setFilterTag] = useState(initialTag); // 模型标签筛选: 'all' | string
   const [filterCapability, setFilterCapability] = useState('all'); // 能力筛选: 'all' | 'image' | 'chat'
   const [pageSize, setPageSize] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);

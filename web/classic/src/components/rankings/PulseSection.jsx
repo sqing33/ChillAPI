@@ -20,12 +20,12 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Card, Typography } from '@douyinfe/semi-ui';
 import { TrendingDown, TrendingUp } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { getLobeHubIcon } from '../../helpers';
+import { ModelLink, VendorLink } from './EntityLinks';
 
 const { Text } = Typography;
 
-const MoverRow = ({ mover, up, onModelClick }) => {
+const MoverRow = ({ mover, up }) => {
   return (
     <li
       className='grid grid-cols-[1.25rem_minmax(0,1.6fr)_minmax(0,1fr)_3.5rem_3.5rem] items-center gap-2 py-2.5 border-b border-dashed last:border-0'
@@ -34,21 +34,19 @@ const MoverRow = ({ mover, up, onModelClick }) => {
       <span className='flex justify-center'>
         {mover.vendor_icon ? getLobeHubIcon(mover.vendor_icon, 20) : null}
       </span>
-      <button
-        type='button'
-        className='font-mono text-xs truncate cursor-pointer bg-transparent border-0 p-0 text-left hover:underline'
-        style={{ color: 'var(--semi-color-primary)' }}
-        onClick={() => onModelClick?.(mover)}
-        title={mover.model_name}
+      <ModelLink
+        modelName={mover.model_name}
+        className='font-mono text-xs truncate'
       >
         {mover.model_name}
-      </button>
-      <span
-        className='text-xs semi-text-tertiary truncate'
-        title={mover.vendor}
-      >
-        {mover.vendor}
-      </span>
+      </ModelLink>
+      {mover.vendor ? (
+        <VendorLink vendor={mover.vendor} className='text-xs truncate'>
+          {mover.vendor}
+        </VendorLink>
+      ) : (
+        <span className='text-xs semi-text-tertiary truncate'>-</span>
+      )}
       <span className='font-mono text-xs semi-text-tertiary text-right whitespace-nowrap'>
         #{mover.current_rank}
       </span>
@@ -66,7 +64,6 @@ const MoverRow = ({ mover, up, onModelClick }) => {
 };
 
 const PulseSection = ({ data, t }) => {
-  const navigate = useNavigate();
   const movers = data?.top_movers || [];
   const droppers = data?.top_droppers || [];
 
@@ -95,7 +92,6 @@ const PulseSection = ({ data, t }) => {
                 key={mover.model_name}
                 mover={mover}
                 up
-                onModelClick={() => navigate('/pricing')}
               />
             ))}
           </ul>
@@ -128,7 +124,6 @@ const PulseSection = ({ data, t }) => {
                 key={mover.model_name}
                 mover={mover}
                 up={false}
-                onModelClick={() => navigate('/pricing')}
               />
             ))}
           </ul>

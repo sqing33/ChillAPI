@@ -20,10 +20,10 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useMemo } from 'react';
 import { Card, Typography } from '@douyinfe/semi-ui';
 import { VChart } from '@visactor/react-vchart';
-import { useNavigate } from 'react-router-dom';
 import { CHART_CONFIG } from '../../constants/dashboard.constants';
 import { getLobeHubIcon } from '../../helpers';
 import { buildVendorColorMap, formatShare, formatTokens } from './format';
+import { ModelLink, VendorLink } from './EntityLinks';
 
 const { Text } = Typography;
 
@@ -35,7 +35,6 @@ const PERIOD_DESCRIPTIONS = {
 };
 
 const MarketShareSection = ({ data, period, t }) => {
-  const navigate = useNavigate();
   const history = data?.vendor_share_history || { points: [], vendors: [] };
   const vendors = data?.vendors || [];
 
@@ -153,22 +152,12 @@ const MarketShareSection = ({ data, period, t }) => {
         <div className='grid grid-cols-1 md:grid-cols-2 gap-x-8'>
           <ul className='list-none m-0 p-0'>
             {vendors.slice(0, 6).map((vendor) => (
-              <VendorRow
-                key={vendor.vendor}
-                vendor={vendor}
-                t={t}
-                onVendorClick={() => navigate('/pricing')}
-              />
+              <VendorRow key={vendor.vendor} vendor={vendor} t={t} />
             ))}
           </ul>
           <ul className='list-none m-0 p-0'>
             {vendors.slice(6).map((vendor) => (
-              <VendorRow
-                key={vendor.vendor}
-                vendor={vendor}
-                t={t}
-                onVendorClick={() => navigate('/pricing')}
-              />
+              <VendorRow key={vendor.vendor} vendor={vendor} t={t} />
             ))}
           </ul>
         </div>
@@ -177,7 +166,7 @@ const MarketShareSection = ({ data, period, t }) => {
   );
 };
 
-const VendorRow = ({ vendor, t, onVendorClick }) => {
+const VendorRow = ({ vendor, t }) => {
   return (
     <li
       className='grid grid-cols-[2rem_1.25rem_minmax(0,1.2fr)_minmax(0,1fr)_5rem_4rem] items-center gap-2 py-2.5 border-b border-dashed last:border-0'
@@ -189,23 +178,18 @@ const VendorRow = ({ vendor, t, onVendorClick }) => {
       <span className='flex justify-center'>
         {vendor.vendor_icon ? getLobeHubIcon(vendor.vendor_icon, 20) : null}
       </span>
-      <button
-        type='button'
-        className='truncate cursor-pointer bg-transparent border-0 p-0 text-left text-sm'
-        style={{ color: 'var(--semi-color-primary)' }}
-        onClick={() => onVendorClick?.(vendor)}
-        title={vendor.vendor}
-      >
-        {vendor.vendor}
-      </button>
-      <span
-        className='text-xs semi-text-tertiary truncate'
-        title={
-          vendor.top_model ? `${t('最热模型')}：${vendor.top_model}` : undefined
-        }
-      >
-        {vendor.top_model || '-'}
-      </span>
+      <VendorLink vendor={vendor.vendor} className='truncate text-sm' />
+      {vendor.top_model ? (
+        <ModelLink
+          modelName={vendor.top_model}
+          className='text-xs semi-text-tertiary truncate'
+          title={`${t('最热模型')}：${vendor.top_model}`}
+        >
+          {vendor.top_model}
+        </ModelLink>
+      ) : (
+        <span className='text-xs semi-text-tertiary truncate'>-</span>
+      )}
       <span className='font-mono text-sm tabular-nums whitespace-nowrap text-right'>
         {formatTokens(vendor.total_tokens)}
       </span>
