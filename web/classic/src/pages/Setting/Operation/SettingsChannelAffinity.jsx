@@ -65,6 +65,9 @@ const KEY_SWITCH_ON_SUCCESS = 'channel_affinity_setting.switch_on_success';
 const KEY_MAX_ENTRIES = 'channel_affinity_setting.max_entries';
 const KEY_DEFAULT_TTL = 'channel_affinity_setting.default_ttl_seconds';
 const KEY_RULES = 'channel_affinity_setting.rules';
+const KEY_SESSION_MODE = 'channel_affinity_setting.session_mode';
+const KEY_KEEP_ON_CHANNEL_DISABLED =
+  'channel_affinity_setting.keep_on_channel_disabled';
 
 const KEY_SOURCE_TYPES = [
   { label: 'context_int', value: 'context_int' },
@@ -243,6 +246,8 @@ export default function SettingsChannelAffinity(props) {
     [KEY_MAX_ENTRIES]: 100000,
     [KEY_DEFAULT_TTL]: 3600,
     [KEY_RULES]: '[]',
+    [KEY_SESSION_MODE]: 'off',
+    [KEY_KEEP_ON_CHANNEL_DISABLED]: false,
   });
   const refForm = useRef();
   const [inputsRow, setInputsRow] = useState(inputs);
@@ -818,27 +823,21 @@ export default function SettingsChannelAffinity(props) {
       return showError(t('规则 JSON 格式不正确'));
     }
 
-    const requestQueue = updateArray.map((item) => {
-      let value = '';
+    const options = {};
+    updateArray.forEach((item) => {
       if (item.key === KEY_RULES) {
-        value = compactRules;
+        options[item.key] = compactRules;
       } else if (typeof inputs[item.key] === 'boolean') {
-        value = String(inputs[item.key]);
+        options[item.key] = String(inputs[item.key]);
       } else {
-        value = String(inputs[item.key] ?? '');
+        options[item.key] = String(inputs[item.key] ?? '');
       }
-      return API.put('/api/option/', { key: item.key, value });
     });
 
     setLoading(true);
-    Promise.all(requestQueue)
+    API.patch('/api/option/request_policy', { options })
       .then((res) => {
-        if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
-        } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
-            return showError(t('部分保存失败，请重试'));
-        }
+        if (!res.data?.success) return;
         showSuccess(t('保存成功'));
         props.refresh();
       })
@@ -856,6 +855,8 @@ export default function SettingsChannelAffinity(props) {
           KEY_MAX_ENTRIES,
           KEY_DEFAULT_TTL,
           KEY_RULES,
+          KEY_SESSION_MODE,
+          KEY_KEEP_ON_CHANNEL_DISABLED,
         ].includes(key)
       )
         continue;
@@ -863,6 +864,10 @@ export default function SettingsChannelAffinity(props) {
         currentInputs[key] = toBoolean(props.options[key]);
       else if (key === KEY_SWITCH_ON_SUCCESS)
         currentInputs[key] = toBoolean(props.options[key]);
+      else if (key === KEY_KEEP_ON_CHANNEL_DISABLED)
+        currentInputs[key] = toBoolean(props.options[key]);
+      else if (key === KEY_SESSION_MODE)
+        currentInputs[key] = props.options[key] || 'off';
       else if (key === KEY_MAX_ENTRIES)
         currentInputs[key] = Number(props.options[key] || 0) || 0;
       else if (key === KEY_DEFAULT_TTL)
@@ -983,6 +988,29 @@ export default function SettingsChannelAffinity(props) {
 
             <Row gutter={16} style={{ marginTop: 12 }}>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Select
+                  field={KEY_SESSION_MODE}
+                  label={t('会话模式')}
+                  style={{ width: '100%' }}
+                  optionList={[
+                    { value: 'off', label: t('不保持会话') },
+                    {
+                      value: 'prefer',
+                      label: t('优先原渠道，允许切换'),
+                    },
+                    { value: 'strict', label: t('必须使用原渠道') },
+                  ]}
+                  extraText={
+                    <Text type='tertiary' size='small'>
+                      {t('规则可继承或覆盖该全局默认行为。')}
+                    </Text>
+                  }
+                  onChange={(value) =>
+                    setInputs({ ...inputs, [KEY_SESSION_MODE]: value })
+                  }
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
                 <Form.Switch
                   field={KEY_SWITCH_ON_SUCCESS}
                   label={t('成功后切换亲和')}
@@ -996,6 +1024,23 @@ export default function SettingsChannelAffinity(props) {
                   {t(
                     '如果亲和到的渠道失败，重试到其他渠道成功后，将亲和更新到成功的渠道。',
                   )}
+                </Text>
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Switch
+                  field={KEY_KEEP_ON_CHANNEL_DISABLED}
+                  label={t('渠道不可用时保留会话绑定')}
+                  checkedText='|'
+                  uncheckedText='O'
+                  onChange={(value) =>
+                    setInputs({
+                      ...inputs,
+                      [KEY_KEEP_ON_CHANNEL_DISABLED]: value,
+                    })
+                  }
+                />
+                <Text type='tertiary' size='small'>
+                  {t('关闭时渠道被禁用会移除对应绑定。')}
                 </Text>
               </Col>
             </Row>

@@ -44,8 +44,22 @@ export default function SettingsMonitoring(props) {
       '100-199,300-399,401-407,409-499,500-503,505-523,525-599',
     'monitor_setting.auto_test_channel_enabled': false,
     'monitor_setting.auto_test_channel_minutes': 10,
+    'monitor_setting.channel_test_mode': 'scheduled_all',
+    'monitor_setting.channel_test_concurrency': 1,
     'monitor_setting.upstream_pricing_monitor_interval_minutes': 60,
   });
+  const requestPolicyKeys = new Set([
+    'ChannelDisableThreshold',
+    'AutomaticDisableChannelEnabled',
+    'AutomaticEnableChannelEnabled',
+    'AutomaticDisableKeywords',
+    'AutomaticDisableStatusCodes',
+    'AutomaticRetryStatusCodes',
+    'monitor_setting.auto_test_channel_enabled',
+    'monitor_setting.auto_test_channel_minutes',
+    'monitor_setting.channel_test_mode',
+    'monitor_setting.channel_test_concurrency',
+  ]);
   const refForm = useRef();
   const [inputsRow, setInputsRow] = useState(inputs);
   const parsedAutoDisableStatusCodes = parseHttpStatusCodeRules(
@@ -74,7 +88,9 @@ export default function SettingsMonitoring(props) {
           : '';
       return showError(`${t('自动重试状态码格式不正确')}${details}`);
     }
-    const requestQueue = updateArray.map((item) => {
+    const policyOptions = {};
+    const otherUpdates = [];
+    updateArray.forEach((item) => {
       let value = '';
       if (typeof inputs[item.key] === 'boolean') {
         value = String(inputs[item.key]);
@@ -83,21 +99,25 @@ export default function SettingsMonitoring(props) {
           AutomaticDisableStatusCodes: parsedAutoDisableStatusCodes.normalized,
           AutomaticRetryStatusCodes: parsedAutoRetryStatusCodes.normalized,
         };
-        value = normalizedMap[item.key] ?? inputs[item.key];
+        value = String(normalizedMap[item.key] ?? inputs[item.key] ?? '');
       }
-      return API.put('/api/option/', {
-        key: item.key,
-        value,
-      });
+      if (requestPolicyKeys.has(item.key)) {
+        policyOptions[item.key] = value;
+      } else {
+        otherUpdates.push(API.put('/api/option/', { key: item.key, value }));
+      }
     });
+    if (Object.keys(policyOptions).length > 0) {
+      otherUpdates.push(
+        API.patch('/api/option/request_policy', { options: policyOptions }),
+      );
+    }
     setLoading(true);
-    Promise.all(requestQueue)
+    Promise.all(otherUpdates)
       .then((res) => {
-        if (requestQueue.length === 1) {
-          if (res.includes(undefined)) return;
-        } else if (requestQueue.length > 1) {
-          if (res.includes(undefined))
-            return showError(t('部分保存失败，请重试'));
+        if (res.includes(undefined)){
+          if (otherUpdates.length === 1) return;
+          return showError(t('部分保存失败，请重试'));
         }
         showSuccess(t('保存成功'));
         props.refresh();
@@ -161,6 +181,49 @@ export default function SettingsMonitoring(props) {
                       ...inputs,
                       'monitor_setting.auto_test_channel_minutes':
                         parseInt(value),
+                    })
+                  }
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Select
+                  field={'monitor_setting.channel_test_mode'}
+                  label={t('渠道测试模式')}
+                  style={{ width: '100%' }}
+                  optionList={[
+                    {
+                      value: 'scheduled_all',
+                      label: t('主动检查所有渠道'),
+                    },
+                    {
+                      value: 'auto_ban_only',
+                      label: t('主动检查已开启自动禁用的渠道'),
+                    },
+                    {
+                      value: 'passive_recovery',
+                      label: t('仅检查等待恢复的渠道'),
+                    },
+                  ]}
+                  onChange={(value) =>
+                    setInputs({
+                      ...inputs,
+                      'monitor_setting.channel_test_mode': value,
+                    })
+                  }
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  field={'monitor_setting.channel_test_concurrency'}
+                  label={t('渠道测试并发数')}
+                  min={1}
+                  max={32}
+                  step={1}
+                  extraText={t('同时测试的最大渠道数（1-32）')}
+                  onChange={(value) =>
+                    setInputs({
+                      ...inputs,
+                      'monitor_setting.channel_test_concurrency': parseInt(value),
                     })
                   }
                 />
