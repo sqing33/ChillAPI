@@ -100,6 +100,7 @@ const AddEditSubscriptionModal = ({
     max_purchase_per_user: 0,
     total_amount: 0,
     upgrade_group: '',
+    downgrade_group: '',
     stripe_price_id: '',
     creem_product_id: '',
   });
@@ -126,6 +127,7 @@ const AddEditSubscriptionModal = ({
         quotaToDisplayAmount(p.total_amount || 0).toFixed(2),
       ),
       upgrade_group: p.upgrade_group || '',
+      downgrade_group: p.downgrade_group || '',
       stripe_price_id: p.stripe_price_id || '',
       creem_product_id: p.creem_product_id || '',
     };
@@ -169,6 +171,7 @@ const AddEditSubscriptionModal = ({
           max_purchase_per_user: Number(values.max_purchase_per_user || 0),
           total_amount: displayAmountToQuota(values.total_amount),
           upgrade_group: values.upgrade_group || '',
+          downgrade_group: values.downgrade_group || '',
         },
       };
       if (editingPlan?.plan?.id) {
@@ -339,6 +342,26 @@ const AddEditSubscriptionModal = ({
                         )}
                       >
                         <Select.Option value=''>{t('不升级')}</Select.Option>
+                        {(groupOptions || []).map((g) => (
+                          <Select.Option key={g} value={g}>
+                            {g}
+                          </Select.Option>
+                        ))}
+                      </Form.Select>
+                    </Col>
+
+                    <Col span={12}>
+                      <Form.Select
+                        field='downgrade_group'
+                        label={t('降级分组')}
+                        showClear
+                        loading={groupLoading}
+                        placeholder={t('不降级')}
+                        extraText={t(
+                          '套餐失效、过期或手动作废后回退到该分组；留空则回退到升级前分组。',
+                        )}
+                      >
+                        <Select.Option value=''>{t('不降级')}</Select.Option>
                         {(groupOptions || []).map((g) => (
                           <Select.Option key={g} value={g}>
                             {g}
