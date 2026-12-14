@@ -36,6 +36,9 @@ import {
   onOIDCClicked,
   onLinuxDOOAuthClicked,
   onCustomOAuthClicked,
+  onTelegramOAuthClicked,
+  buildPasswordFields,
+  saveAuthBundleFromResponse,
   prepareCredentialRequestOptions,
   buildAssertionResult,
   isPasskeySupported,
@@ -52,7 +55,6 @@ import {
 } from '@douyinfe/semi-ui';
 import Title from '@douyinfe/semi-ui/lib/es/typography/title';
 import Text from '@douyinfe/semi-ui/lib/es/typography/text';
-import TelegramLoginButton from 'react-telegram-login';
 
 import {
   IconGithubLogo,
@@ -65,7 +67,7 @@ import WeChatIcon from '../common/logo/WeChatIcon';
 import LinuxDoIcon from '../common/logo/LinuxDoIcon';
 import TwoFAVerification from './TwoFAVerification';
 import { useTranslation } from 'react-i18next';
-import { SiDiscord } from 'react-icons/si';
+import { SiDiscord, SiTelegram } from 'react-icons/si';
 import FooterBar from '../layout/Footer';
 
 const LoginForm = () => {
@@ -92,7 +94,8 @@ const LoginForm = () => {
     typeof statusState?.status?.LoginBackgroundURL === 'string'
       ? statusState.status.LoginBackgroundURL.trim()
       : '';
-  const loginBackgroundURL = configuredLoginBackground || '/classic-bg-login.webp';
+  const loginBackgroundURL =
+    configuredLoginBackground || '/classic-bg-login.webp';
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -109,7 +112,7 @@ const LoginForm = () => {
   const [otherLoginOptionsLoading, setOtherLoginOptionsLoading] =
     useState(false);
   const [wechatCodeSubmitLoading, setWechatCodeSubmitLoading] = useState(false);
-  const [showTwoFA, setShowTwoFA] = useState(false);
+  const [loginChallenge, setLoginChallenge] = useState(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -120,6 +123,7 @@ const LoginForm = () => {
   const githubTimeoutRef = useRef(null);
   const githubButtonText = t(githubButtonTextKeyByState[githubButtonState]);
   const [customOAuthLoading, setCustomOAuthLoading] = useState({});
+  const [telegramLoading, setTelegramLoading] = useState(false);
 
   const logo = getLogo();
   const systemName = getSystemName();
@@ -148,12 +152,12 @@ const LoginForm = () => {
     (status.custom_oauth_providers || []).length > 0;
   const hasOAuthLoginOptions = Boolean(
     status.github_oauth ||
-    status.discord_oauth ||
-    status.oidc_enabled ||
-    status.wechat_login ||
-    status.linuxdo_oauth ||
-    status.telegram_oauth ||
-    hasCustomOAuthProviders,
+      status.discord_oauth ||
+      status.oidc_enabled ||
+      status.wechat_login ||
+      status.linuxdo_oauth ||
+      status.telegram_oauth ||
+      hasCustomOAuthProviders,
   );
 
   useEffect(() => {
@@ -207,13 +211,16 @@ const LoginForm = () => {
       );
       const { success, message, data } = res.data;
       if (success) {
-        userDispatch({ type: 'login', payload: data });
-        localStorage.setItem('user', JSON.stringify(data));
-        setUserData(data);
-        updateAPI();
-        navigate('/');
-        showSuccess('登录成功！');
-        setShowWeChatLoginModal(false);
+        if (data?.require_verification) {
+          setShowWeChatLoginModal(false);
+          setLoginChallenge(data);
+          return;
+        }
+        if (applyLoginResult(data)) {
+          navigate('/');
+          showSuccess('登录成功！');
+          setShowWeChatLoginModal(false);
+        }
       } else {
         showError(message);
       }
@@ -228,6 +235,21 @@ const LoginForm = () => {
     setInputs((inputs) => ({ ...inputs, [name]: value }));
   }
 
+  // 新登录响应 data 为 { access_token, token_type, access_expires_at, session, user }
+  const applyLoginResult = (data) => {
+    if (!data) {
+      showError('登录响应异常，请重试');
+      return false;
+    }
+    const user = data.user || data;
+    saveAuthBundleFromResponse(data);
+    userDispatch({ type: 'login', payload: user });
+    localStorage.setItem('user', JSON.stringify(user));
+    setUserData(user);
+    updateAPI();
+    return true;
+  };
+
   async function handleSubmit(e) {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
@@ -240,85 +262,62 @@ const LoginForm = () => {
     setSubmitted(true);
     setLoginLoading(true);
     try {
-      if (username && password) {
-        const res = await API.post(
-          `/api/user/login?turnstile=${turnstileToken}`,
-          {
-            username,
-            password,
-          },
-        );
-        const { success, message, data } = res.data;
-        if (success) {
-          // 检查是否需要2FA验证
-          if (data && data.require_2fa) {
-            setShowTwoFA(true);
-            setLoginLoading(false);
-            return;
-          }
-
-          userDispatch({ type: 'login', payload: data });
-          setUserData(data);
-          updateAPI();
-          showSuccess('登录成功！');
-          if (username === 'root' && password === '123456') {
-            Modal.error({
-              title: '您正在使用默认密码！',
-              content: '请立刻修改默认密码！',
-              centered: true,
-            });
-          }
-          navigate(loginRedirect);
-        } else {
-          showError(message);
-        }
-      } else {
+      if (!username || !password) {
         showError('请输入用户名和密码！');
+        return;
       }
+      // 服务端开启登录密码加密时，先取公钥加密再提交
+      const passwordFields = await buildPasswordFields(API, password);
+      const res = await API.post(
+        `/api/user/login?turnstile=${turnstileToken}`,
+        {
+          username,
+          ...passwordFields,
+        },
+        { skipAuthHeader: true, skipAuthRefresh: true },
+      );
+      const { success, message, data } = res.data;
+      if (!success) {
+        showError(message);
+        return;
+      }
+
+      // 需要二次验证：按 challenge 渲染 2FA / Passkey
+      if (data?.require_verification) {
+        setLoginChallenge(data);
+        return;
+      }
+
+      if (!applyLoginResult(data)) return;
+      showSuccess('登录成功！');
+      if (username === 'root' && password === '123456') {
+        Modal.error({
+          title: '您正在使用默认密码！',
+          content: '请立刻修改默认密码！',
+          centered: true,
+        });
+      }
+      navigate(loginRedirect);
     } catch (error) {
-      showError('登录失败，请重试');
+      showError(error?.message || '登录失败，请重试');
     } finally {
       setLoginLoading(false);
     }
   }
 
-  // 添加Telegram登录处理函数
-  const onTelegramLoginClicked = async (response) => {
+  // Telegram 登录：统一走 OAuth（旧 widget 与 /api/oauth/telegram/login 已下线）
+  const handleTelegramClick = async () => {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
-    const fields = [
-      'id',
-      'first_name',
-      'last_name',
-      'username',
-      'photo_url',
-      'auth_date',
-      'hash',
-      'lang',
-    ];
-    const params = {};
-    fields.forEach((field) => {
-      if (response[field]) {
-        params[field] = response[field];
-      }
-    });
+    setTelegramLoading(true);
     try {
-      const res = await API.get(`/api/oauth/telegram/login`, { params });
-      const { success, message, data } = res.data;
-      if (success) {
-        userDispatch({ type: 'login', payload: data });
-        localStorage.setItem('user', JSON.stringify(data));
-        showSuccess('登录成功！');
-        setUserData(data);
-        updateAPI();
-        navigate('/');
-      } else {
-        showError(message);
-      }
+      await onTelegramOAuthClicked({ intent: 'login' });
     } catch (error) {
       showError('登录失败，请重试');
+    } finally {
+      setTelegramLoading(false);
     }
   };
 
@@ -459,17 +458,20 @@ const LoginForm = () => {
         return;
       }
 
-      const finishRes = await API.post(
-        '/api/user/passkey/login/finish',
-        payload,
-      );
+      const finishRes = await API.post('/api/user/passkey/login/finish', {
+        flow_token: data.flow_token,
+        credential: payload,
+      });
       const finish = finishRes.data;
       if (finish.success) {
-        userDispatch({ type: 'login', payload: finish.data });
-        setUserData(finish.data);
-        updateAPI();
-        showSuccess('登录成功！');
-        navigate(loginRedirect);
+        if (finish.data?.require_verification) {
+          setLoginChallenge(finish.data);
+          return;
+        }
+        if (applyLoginResult(finish.data)) {
+          showSuccess('登录成功！');
+          navigate(loginRedirect);
+        }
       } else {
         showError(finish.message || 'Passkey 登录失败，请重试');
       }
@@ -498,18 +500,22 @@ const LoginForm = () => {
     setOtherLoginOptionsLoading(false);
   };
 
-  // 2FA验证成功处理
-  const handle2FASuccess = (data) => {
-    userDispatch({ type: 'login', payload: data });
-    setUserData(data);
-    updateAPI();
+  // 登录二次验证成功处理
+  const handleVerificationSuccess = (data) => {
+    if (data?.require_verification) {
+      // 极少数情况下后端返回新的挑战（例如版本推进），继续使用新的 flow_token
+      setLoginChallenge(data);
+      return;
+    }
+    if (!applyLoginResult(data)) return;
+    setLoginChallenge(null);
     showSuccess('登录成功！');
     navigate(loginRedirect);
   };
 
   // 返回登录页面
   const handleBackToLogin = () => {
-    setShowTwoFA(false);
+    setLoginChallenge(null);
     setInputs({ username: '', password: '', wechat_verification_code: '' });
   };
 
@@ -524,7 +530,13 @@ const LoginForm = () => {
             </Title>
           </div>
 
-          <Card className='border-0 !rounded-2xl overflow-hidden' style={{ background: 'rgba(255, 255, 255, 0.65)', backdropFilter: 'blur(12px)' }}>
+          <Card
+            className='border-0 !rounded-2xl overflow-hidden'
+            style={{
+              background: 'rgba(255, 255, 255, 0.65)',
+              backdropFilter: 'blur(12px)',
+            }}
+          >
             <div className='flex justify-center pt-6 pb-2'>
               <Title heading={3} className='text-gray-800 dark:text-gray-200'>
                 {t('登 录')}
@@ -634,12 +646,16 @@ const LoginForm = () => {
                   ))}
 
                 {status.telegram_oauth && (
-                  <div className='flex justify-center my-2'>
-                    <TelegramLoginButton
-                      dataOnauth={onTelegramLoginClicked}
-                      botName={status.telegram_bot_name}
-                    />
-                  </div>
+                  <Button
+                    theme='outline'
+                    className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors'
+                    type='tertiary'
+                    icon={<SiTelegram style={{ color: '#26A5E4' }} size={20} />}
+                    onClick={handleTelegramClick}
+                    loading={telegramLoading}
+                  >
+                    <span className='ml-3'>{t('使用 Telegram 继续')}</span>
+                  </Button>
                 )}
 
                 {status.passkey_login && passkeySupported && (
@@ -738,7 +754,13 @@ const LoginForm = () => {
             <Title heading={3}>{systemName}</Title>
           </div>
 
-          <Card className='border-0 !rounded-2xl overflow-hidden' style={{ background: 'rgba(255, 255, 255, 0.65)', backdropFilter: 'blur(12px)' }}>
+          <Card
+            className='border-0 !rounded-2xl overflow-hidden'
+            style={{
+              background: 'rgba(255, 255, 255, 0.65)',
+              backdropFilter: 'blur(12px)',
+            }}
+          >
             <div className='flex justify-center pt-6 pb-2'>
               <Title heading={3} className='text-gray-800 dark:text-gray-200'>
                 {t('登 录')}
@@ -922,7 +944,7 @@ const LoginForm = () => {
     );
   };
 
-  // 2FA验证弹窗
+  // 登录验证弹窗（2FA / Passkey，按后端 challenge 渲染）
   const render2FAModal = () => {
     return (
       <Modal
@@ -944,14 +966,15 @@ const LoginForm = () => {
             两步验证
           </div>
         }
-        visible={showTwoFA}
+        visible={Boolean(loginChallenge)}
         onCancel={handleBackToLogin}
         footer={null}
         width={450}
         centered
       >
         <TwoFAVerification
-          onSuccess={handle2FASuccess}
+          challenge={loginChallenge}
+          onSuccess={handleVerificationSuccess}
           onBack={handleBackToLogin}
           isModal={true}
         />
@@ -979,22 +1002,22 @@ const LoginForm = () => {
       />
       <div className='w-full max-w-sm flex-1 flex items-center justify-center'>
         <div className='w-full'>
-        {showEmailLogin || !hasOAuthLoginOptions
-          ? renderEmailLoginForm()
-          : renderOAuthOptions()}
-        {renderWeChatLoginModal()}
-        {render2FAModal()}
+          {showEmailLogin || !hasOAuthLoginOptions
+            ? renderEmailLoginForm()
+            : renderOAuthOptions()}
+          {renderWeChatLoginModal()}
+          {render2FAModal()}
 
-        {turnstileEnabled && (
-          <div className='flex justify-center mt-6'>
-            <Turnstile
-              sitekey={turnstileSiteKey}
-              onVerify={(token) => {
-                setTurnstileToken(token);
-              }}
-            />
-          </div>
-        )}
+          {turnstileEnabled && (
+            <div className='flex justify-center mt-6'>
+              <Turnstile
+                sitekey={turnstileSiteKey}
+                onVerify={(token) => {
+                  setTurnstileToken(token);
+                }}
+              />
+            </div>
+          )}
         </div>
       </div>
       <div className='w-full flex-shrink-0'>

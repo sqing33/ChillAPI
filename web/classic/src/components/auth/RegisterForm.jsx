@@ -31,6 +31,8 @@ import {
   setUserData,
   onDiscordOAuthClicked,
   onCustomOAuthClicked,
+  onTelegramOAuthClicked,
+  saveAuthBundleFromResponse,
 } from '../../helpers';
 import Turnstile from 'react-turnstile';
 import {
@@ -59,11 +61,11 @@ import {
 import OIDCIcon from '../common/logo/OIDCIcon';
 import LinuxDoIcon from '../common/logo/LinuxDoIcon';
 import WeChatIcon from '../common/logo/WeChatIcon';
-import TelegramLoginButton from 'react-telegram-login/src';
+
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import { useTranslation } from 'react-i18next';
-import { SiDiscord } from 'react-icons/si';
+import { SiDiscord, SiTelegram } from 'react-icons/si';
 import FooterBar from '../layout/Footer';
 
 const RegisterForm = () => {
@@ -91,7 +93,8 @@ const RegisterForm = () => {
     typeof statusState?.status?.LoginBackgroundURL === 'string'
       ? statusState.status.LoginBackgroundURL.trim()
       : '';
-  const loginBackgroundURL = configuredLoginBackground || '/classic-bg-login.webp';
+  const loginBackgroundURL =
+    configuredLoginBackground || '/classic-bg-login.webp';
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
@@ -202,9 +205,11 @@ const RegisterForm = () => {
       );
       const { success, message, data } = res.data;
       if (success) {
-        userDispatch({ type: 'login', payload: data });
-        localStorage.setItem('user', JSON.stringify(data));
-        setUserData(data);
+        const user = data?.user || data;
+        saveAuthBundleFromResponse(data);
+        userDispatch({ type: 'login', payload: user });
+        localStorage.setItem('user', JSON.stringify(user));
+        setUserData(user);
         updateAPI();
         navigate('/');
         showSuccess('登录成功！');
@@ -364,36 +369,10 @@ const RegisterForm = () => {
     setOtherRegisterOptionsLoading(false);
   };
 
-  const onTelegramLoginClicked = async (response) => {
-    const fields = [
-      'id',
-      'first_name',
-      'last_name',
-      'username',
-      'photo_url',
-      'auth_date',
-      'hash',
-      'lang',
-    ];
-    const params = {};
-    fields.forEach((field) => {
-      if (response[field]) {
-        params[field] = response[field];
-      }
-    });
+  // Telegram 统一走 OAuth，旧 widget 与 /api/oauth/telegram/login 已下线
+  const onTelegramLoginClicked = async () => {
     try {
-      const res = await API.get(`/api/oauth/telegram/login`, { params });
-      const { success, message, data } = res.data;
-      if (success) {
-        userDispatch({ type: 'login', payload: data });
-        localStorage.setItem('user', JSON.stringify(data));
-        showSuccess('登录成功！');
-        setUserData(data);
-        updateAPI();
-        navigate('/');
-      } else {
-        showError(message);
-      }
+      await onTelegramOAuthClicked({ intent: 'login' });
     } catch (error) {
       showError('登录失败，请重试');
     }
@@ -526,12 +505,15 @@ const RegisterForm = () => {
                   ))}
 
                 {status.telegram_oauth && (
-                  <div className='flex justify-center my-2'>
-                    <TelegramLoginButton
-                      dataOnauth={onTelegramLoginClicked}
-                      botName={status.telegram_bot_name}
-                    />
-                  </div>
+                  <Button
+                    theme='outline'
+                    className='w-full h-12 flex items-center justify-center !rounded-full border border-gray-200 hover:bg-gray-50 transition-colors'
+                    type='tertiary'
+                    icon={<SiTelegram style={{ color: '#26A5E4' }} size={20} />}
+                    onClick={onTelegramLoginClicked}
+                  >
+                    <span className='ml-3'>{t('使用 Telegram 继续')}</span>
+                  </Button>
                 )}
 
                 <Divider margin='12px' align='center'>

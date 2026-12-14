@@ -26,6 +26,7 @@ import {
   showSuccess,
   updateAPI,
   setUserData,
+  saveAuthBundleFromResponse,
 } from '../../helpers';
 import { UserContext } from '../../context/User';
 import Loading from '../common/ui/Loading';
@@ -56,13 +57,28 @@ const OAuth2Callback = (props) => {
         return;
       }
 
+      // 安全验证弹窗（intent=verify）会带 proof_token 返回给发起窗口
+      if (data?.proof_token && window.opener && !window.opener.closed) {
+        window.opener.postMessage(
+          { type: 'new-api-security-proof', ok: true, proof: data },
+          window.location.origin,
+        );
+        window.close();
+        return;
+      }
+
       if (data?.action === 'bind') {
         showSuccess(t('绑定成功！'));
         navigate('/personal');
+      } else if (data?.require_verification) {
+        showError(t('需要完成登录验证，请回到登录页重试'));
+        navigate('/login');
       } else {
-        userDispatch({ type: 'login', payload: data });
-        localStorage.setItem('user', JSON.stringify(data));
-        setUserData(data);
+        const user = data?.user || data;
+        saveAuthBundleFromResponse(data);
+        userDispatch({ type: 'login', payload: user });
+        localStorage.setItem('user', JSON.stringify(user));
+        setUserData(user);
         updateAPI();
         showSuccess(t('登录成功！'));
         navigate('/token');
@@ -93,7 +109,20 @@ const OAuth2Callback = (props) => {
 
     // 参数缺失直接返回
     if (!code) {
-      showError(t('未获取到授权码'));
+      const errorMessage = searchParams.get('error_description');
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(
+          {
+            type: 'new-api-security-proof',
+            ok: false,
+            message: errorMessage || '未获取到授权码',
+          },
+          window.location.origin,
+        );
+        window.close();
+        return;
+      }
+      showError(errorMessage || t('未获取到授权码'));
       navigate('/personal');
       return;
     }

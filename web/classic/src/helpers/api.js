@@ -25,6 +25,7 @@ import {
 } from './utils';
 import axios from 'axios';
 import { MESSAGE_ROLES } from '../constants/playground.constants';
+import { patchAuthInterceptors } from './authToken';
 
 export let API = axios.create({
   baseURL: import.meta.env.VITE_REACT_APP_SERVER_URL
@@ -35,7 +36,6 @@ export let API = axios.create({
     'Cache-Control': 'no-store',
   },
 });
-
 
 function redirectToOAuthUrl(url, options = {}) {
   const { openInNewTab = false } = options;
@@ -48,7 +48,6 @@ function redirectToOAuthUrl(url, options = {}) {
 
   window.location.assign(targetUrl);
 }
-
 
 function patchAPIInstance(instance) {
   const originalGet = instance.get.bind(instance);
@@ -79,6 +78,9 @@ function patchAPIInstance(instance) {
 }
 
 patchAPIInstance(API);
+// 新版后端的会话身份需要 Bearer access token（安全验证依赖它），
+// 拦截器同时负责 15 分钟访问令牌的静默刷新。
+patchAuthInterceptors(API);
 
 export function updateAPI() {
   API = axios.create({
@@ -92,6 +94,7 @@ export function updateAPI() {
   });
 
   patchAPIInstance(API);
+  patchAuthInterceptors(API);
 }
 
 API.interceptors.response.use(
@@ -244,24 +247,42 @@ export const processGroupsData = (data, userGroup) => {
 
 // 原来components中的utils.js
 
-export async function getOAuthState() {
-  let path = '/api/oauth/state';
-  let affCode = localStorage.getItem('aff');
-  if (affCode && affCode.length > 0) {
-    path += `?aff=${affCode}`;
+/**
+ * 申请 OAuth 授权 state。
+ *
+ * 新契约：POST /api/oauth/state 需要 { provider, intent }，返回
+ * { flow_token, expires_at }；Telegram 额外返回 authorization_url。
+ * 绑定（intent=bind）与安全验证（intent=verify）需要携带 X-Security-Proof。
+ */
+export async function getOAuthState(provider, options = {}) {
+  const { intent = 'login', proof = '' } = options;
+  const body = { provider, intent };
+  if (intent === 'login') {
+    const affCode = localStorage.getItem('aff');
+    if (affCode && affCode.length > 0) {
+      body.aff = affCode;
+    }
   }
-  const res = await API.get(path);
+  const res = await API.post('/api/oauth/state', body, {
+    skipAuthRefresh: intent === 'login',
+    headers: proof ? { 'X-Security-Proof': proof } : undefined,
+  });
   const { success, message, data } = res.data;
-  if (success) {
-    return data;
-  } else {
+  if (!success) {
     showError(message);
-    return '';
+    return null;
   }
+  if (typeof data === 'string') {
+    return { state: data, authorizationUrl: '' };
+  }
+  return {
+    state: data?.flow_token || '',
+    authorizationUrl: data?.authorization_url || '',
+  };
 }
 
-async function prepareOAuthState(options = {}) {
-  const { shouldLogout = false } = options;
+async function prepareOAuthState(provider, options = {}) {
+  const { shouldLogout = false, intent = 'login', proof = '' } = options;
   if (shouldLogout) {
     try {
       await API.get('/api/user/logout', { skipErrorHandler: true });
@@ -269,12 +290,15 @@ async function prepareOAuthState(options = {}) {
     localStorage.removeItem('user');
     updateAPI();
   }
-  return await getOAuthState();
+  const result = await getOAuthState(provider, { intent, proof });
+  if (!result || !result.state) return null;
+  return result;
 }
 
 export async function onDiscordOAuthClicked(client_id, options = {}) {
-  const state = await prepareOAuthState(options);
-  if (!state) return;
+  const authorization = await prepareOAuthState('discord', options);
+  if (!authorization) return;
+  const state = authorization.state;
   const redirect_uri = `${window.location.origin}/oauth/discord`;
   const response_type = 'code';
   const scope = 'identify+openid';
@@ -289,8 +313,9 @@ export async function onOIDCClicked(
   openInNewTab = false,
   options = {},
 ) {
-  const state = await prepareOAuthState(options);
-  if (!state) return;
+  const authorization = await prepareOAuthState('oidc', options);
+  if (!authorization) return;
+  const state = authorization.state;
   const url = new URL(auth_url);
   url.searchParams.set('client_id', client_id);
   url.searchParams.set('redirect_uri', `${window.location.origin}/oauth/oidc`);
@@ -301,8 +326,9 @@ export async function onOIDCClicked(
 }
 
 export async function onGitHubOAuthClicked(github_client_id, options = {}) {
-  const state = await prepareOAuthState(options);
-  if (!state) return;
+  const authorization = await prepareOAuthState('github', options);
+  if (!authorization) return;
+  const state = authorization.state;
   redirectToOAuthUrl(
     `https://github.com/login/oauth/authorize?client_id=${github_client_id}&state=${state}&scope=user:email`,
   );
@@ -312,11 +338,26 @@ export async function onLinuxDOOAuthClicked(
   linuxdo_client_id,
   options = { shouldLogout: false },
 ) {
-  const state = await prepareOAuthState(options);
-  if (!state) return;
+  const authorization = await prepareOAuthState('linuxdo', options);
+  if (!authorization) return;
+  const state = authorization.state;
   redirectToOAuthUrl(
     `https://connect.linux.do/oauth2/authorize?response_type=code&client_id=${linuxdo_client_id}&state=${state}`,
   );
+}
+
+/**
+ * Telegram 统一走 OAuth：先申请 state 拿到 authorization_url 再跳转。
+ * 旧的 telegram widget + /api/oauth/telegram/login 已返回 410。
+ */
+export async function onTelegramOAuthClicked(options = {}) {
+  const authorization = await prepareOAuthState('telegram', options);
+  if (!authorization) return;
+  if (!authorization.authorizationUrl) {
+    showError('Telegram 授权地址获取失败，请检查机器人配置');
+    return;
+  }
+  redirectToOAuthUrl(authorization.authorizationUrl);
 }
 
 /**
@@ -330,8 +371,9 @@ export async function onLinuxDOOAuthClicked(
  * @param {boolean} options.shouldLogout - Whether to logout first
  */
 export async function onCustomOAuthClicked(provider, options = {}) {
-  const state = await prepareOAuthState(options);
-  if (!state) return;
+  const authorization = await prepareOAuthState(provider.slug, options);
+  if (!authorization) return;
+  const state = authorization.state;
 
   try {
     const redirect_uri = `${window.location.origin}/oauth/${provider.slug}`;
