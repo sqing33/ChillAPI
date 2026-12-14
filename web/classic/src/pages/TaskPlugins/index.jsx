@@ -33,6 +33,7 @@ import PluginsTable from '../../components/task-plugins/PluginsTable';
 import MarketplacePanel from '../../components/task-plugins/MarketplacePanel';
 import PluginDetailSheet from '../../components/task-plugins/PluginDetailSheet';
 import UploadDialog from '../../components/task-plugins/UploadDialog';
+import ModelPricingIssuesAlert from '../../components/settings/ModelPricingIssuesAlert';
 import { useTaskPluginsData } from '../../hooks/task-plugins/useTaskPluginsData';
 import { API } from '../../helpers';
 
@@ -104,6 +105,8 @@ const TaskPluginsPage = () => {
           )}
         </Space>
       </div>
+
+      <ModelPricingIssuesAlert />
 
       <Tabs activeKey={tab} onChange={setTab} type='capsule'>
         <TabPane tab={t('已安装')} itemKey='installed'>
