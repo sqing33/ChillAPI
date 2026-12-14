@@ -30,6 +30,7 @@ import {
   Select,
   Modal,
   Spin,
+  InputNumber,
 } from '@douyinfe/semi-ui';
 import { IconSearch } from '@douyinfe/semi-icons';
 import { RefreshCcw, CheckSquare, AlertTriangle } from 'lucide-react';
@@ -59,6 +60,35 @@ const MODELS_DEV_PRESET_ID = -101;
 const MODELS_DEV_PRESET_NAME = 'models.dev 价格预设';
 const MODELS_DEV_PRESET_BASE_URL = 'https://models.dev';
 const MODELS_DEV_PRESET_ENDPOINT = 'https://models.dev/api.json';
+
+const adjustResolutionsByRate = (resolutions, mode, rate) => {
+  const adjusted = {};
+  const preview = [];
+  Object.entries(resolutions).forEach(([model, fields]) => {
+    adjusted[model] = {};
+    Object.entries(fields).forEach(([field, value]) => {
+      if (field === 'billing_mode' || field === 'billing_expr') {
+        adjusted[model][field] = value;
+        return;
+      }
+      const amount = Number(value);
+      if (!Number.isFinite(amount) || amount < 0) {
+        adjusted[model][field] = value;
+        return;
+      }
+      const price = mode === 'divide' ? amount / rate : amount * rate;
+      if (!Number.isFinite(price) || price < 0 || (amount > 0 && price === 0)) {
+        throw new Error('adjusted price out of range');
+      }
+      const rounded = Number(price.toFixed(6));
+      adjusted[model][field] = rounded;
+      if (rounded !== amount) {
+        preview.push({ model, field, from: amount, to: rounded });
+      }
+    });
+  });
+  return { adjusted, preview };
+};
 
 function ConflictConfirmModal({ t, visible, items, loading, onOk, onCancel }) {
   const isMobile = useIsMobile();
@@ -133,6 +163,10 @@ export default function UpstreamRatioSync(props) {
   // 冲突确认弹窗相关
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [conflictItems, setConflictItems] = useState([]); // {channel, model, current, newVal, ratioType}
+  const [adjustMode, setAdjustMode] = useState('keep');
+  const [exchangeRate, setExchangeRate] = useState(7.3);
+  const [adjustPreview, setAdjustPreview] = useState(null);
+  const effectiveResolutionsRef = React.useRef(null);
 
   const channelSelectorRef = React.useRef(null);
 
@@ -468,7 +502,48 @@ export default function UpstreamRatioSync(props) {
       return t('未知');
     };
 
-    Object.entries(resolutions).forEach(([model, ratios]) => {
+    let effectiveResolutions = resolutions;
+    if (adjustMode !== 'keep') {
+      const rate = Number(exchangeRate);
+      if (!Number.isFinite(rate) || rate <= 0) {
+        showError(t('请输入大于 0 的有效汇率'));
+        return;
+      }
+      const hasExpression = Object.values(resolutions).some(
+        (fields) => 'billing_expr' in fields,
+      );
+      if (hasExpression) {
+        showError(
+          t('表达式计费暂不支持自动汇率换算，请保留源价格或手动编辑'),
+        );
+        return;
+      }
+      try {
+        const { adjusted, preview } = adjustResolutionsByRate(
+          resolutions,
+          adjustMode,
+          rate,
+        );
+        effectiveResolutions = adjusted;
+        if (preview.length > 0) {
+          setAdjustPreview({
+            items: preview,
+            currentRatios,
+            effective: adjusted,
+            mode: adjustMode,
+            rate,
+          });
+          return;
+        }
+      } catch (error) {
+        showError(t('换算后的价格超出支持范围'));
+        return;
+      }
+    }
+
+    effectiveResolutionsRef.current = effectiveResolutions;
+
+    Object.entries(effectiveResolutions).forEach(([model, ratios]) => {
       const localCat = getLocalBillingCategory(model);
       const newCat =
         'model_price' in ratios
@@ -512,11 +587,12 @@ export default function UpstreamRatioSync(props) {
       return;
     }
 
-    await performSync(currentRatios);
+    await performSync(currentRatios, effectiveResolutions);
   };
 
   const performSync = useCallback(
-    async (currentRatios) => {
+    async (currentRatios, resolutionsOverride) => {
+      const activeResolutions = resolutionsOverride || resolutions;
       const finalRatios = {
         ModelRatio: { ...currentRatios.ModelRatio },
         CompletionRatio: { ...currentRatios.CompletionRatio },
@@ -534,7 +610,7 @@ export default function UpstreamRatioSync(props) {
         },
       };
 
-      Object.entries(resolutions).forEach(([model, ratios]) => {
+      Object.entries(activeResolutions).forEach(([model, ratios]) => {
         const selectedTypes = Object.keys(ratios);
         const hasPrice = selectedTypes.includes('model_price');
         const hasRatio = selectedTypes.some((rt) =>
@@ -582,7 +658,7 @@ export default function UpstreamRatioSync(props) {
           setDifferences((prevDifferences) => {
             const newDifferences = { ...prevDifferences };
 
-            Object.entries(resolutions).forEach(([model, ratios]) => {
+            Object.entries(activeResolutions).forEach(([model, ratios]) => {
               Object.keys(ratios).forEach((ratioType) => {
                 if (newDifferences[model] && newDifferences[model][ratioType]) {
                   delete newDifferences[model][ratioType];
@@ -656,6 +732,30 @@ export default function UpstreamRatioSync(props) {
           })()}
 
           <div className='flex flex-col sm:flex-row gap-2 w-full md:w-auto mt-2'>
+            <Select
+              value={adjustMode}
+              onChange={setAdjustMode}
+              className='w-full sm:w-40'
+              disabled={loading || syncLoading || confirmLoading}
+              optionList={[
+                { value: 'keep', label: t('保持上游价格') },
+                { value: 'divide', label: t('上游价格 ÷ 汇率') },
+                { value: 'multiply', label: t('上游价格 × 汇率') },
+              ]}
+            />
+            {adjustMode !== 'keep' && (
+              <InputNumber
+                value={exchangeRate}
+                onChange={(value) =>
+                  setExchangeRate(value === '' ? '' : Number(value))
+                }
+                min={0}
+                precision={4}
+                placeholder={t('站点汇率，例如 7.3')}
+                className='w-full sm:w-44'
+                disabled={loading || syncLoading || confirmLoading}
+              />
+            )}
             <Input
               prefix={<IconSearch size={14} />}
               placeholder={t('搜索模型名称')}
@@ -1075,6 +1175,94 @@ export default function UpstreamRatioSync(props) {
         updateChannelEndpoint={updateChannelEndpoint}
       />
 
+      <Modal
+        title={t('确认汇率换算结果')}
+        visible={!!adjustPreview}
+        okText={t('确认并继续')}
+        cancelText={t('取消')}
+        onCancel={() => setAdjustPreview(null)}
+        onOk={() => {
+          if (!adjustPreview) return;
+          const { items, currentRatios, effective } = adjustPreview;
+          setAdjustPreview(null);
+          if (items.length === 0) {
+            performSync(currentRatios, effective);
+            return;
+          }
+          // 将换算结果写回选择状态，后续冲突确认与保存都使用换算后的值
+          setResolutions(effective);
+          effectiveResolutionsRef.current = effective;
+          const conflictFlow = async () => {
+            const localCatOf = (ratios) =>
+              'model_price' in ratios
+                ? 'price'
+                : ratioSyncFields.some((rt) => rt in ratios)
+                  ? 'ratio'
+                  : 'tiered';
+            const currentMap = {
+              ModelPrice: currentRatios.ModelPrice,
+              ModelRatio: currentRatios.ModelRatio,
+            };
+            const conflicts = [];
+            Object.entries(effective).forEach(([model, ratios]) => {
+              const localCat =
+                currentMap.ModelPrice[model] !== undefined
+                  ? 'price'
+                  : currentMap.ModelRatio[model] !== undefined
+                    ? 'ratio'
+                    : null;
+              const newCat = localCatOf(ratios);
+              if (localCat && newCat !== 'tiered' && localCat !== newCat) {
+                conflicts.push({
+                  channel: '',
+                  model,
+                  current:
+                    localCat === 'price'
+                      ? `${t('固定价格')} : ${currentMap.ModelPrice[model]}`
+                      : `${t('模型倍率')} : ${currentMap.ModelRatio[model] ?? '-'}`,
+                  newVal:
+                    newCat === 'price'
+                      ? `${t('固定价格')} : ${ratios['model_price']}`
+                      : `${t('模型倍率')} : ${ratios['model_ratio'] ?? '-'}`,
+                });
+              }
+            });
+            if (conflicts.length > 0) {
+              setConflictItems(conflicts);
+              setConfirmVisible(true);
+              return;
+            }
+            await performSync(currentRatios, effective);
+          };
+          conflictFlow();
+        }}
+        width={720}
+      >
+        <div className='flex flex-col gap-2'>
+          <div className='text-sm text-gray-500'>
+            {t('以下价格将按汇率换算，确认后继续应用同步：')}
+          </div>
+          <Table
+            size='small'
+            pagination={false}
+            columns={[
+              { title: t('模型'), dataIndex: 'model' },
+              {
+                title: t('字段'),
+                dataIndex: 'field',
+                render: (field) => getSyncFieldLabel(field),
+              },
+              { title: t('原值'), dataIndex: 'from' },
+              { title: t('换算后'), dataIndex: 'to' },
+            ]}
+            dataSource={(adjustPreview?.items || []).map((item, index) => ({
+              ...item,
+              key: `${item.model}-${item.field}-${index}`,
+            }))}
+          />
+        </div>
+      </Modal>
+
       <ConflictConfirmModal
         t={t}
         visible={confirmVisible}
@@ -1103,7 +1291,10 @@ export default function UpstreamRatioSync(props) {
             ),
           };
           try {
-            const success = await performSync(curRatios);
+            const success = await performSync(
+              curRatios,
+              effectiveResolutionsRef.current || undefined,
+            );
             if (success) {
               setConfirmVisible(false);
             }
