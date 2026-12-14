@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useState } from 'react';
 import { Button } from '@douyinfe/semi-ui';
 import { showError } from '../../../helpers';
+import ApiAddressPopover from './ApiAddressPopover';
 import CopyTokensModal from './modals/CopyTokensModal';
 import DeleteTokensModal from './modals/DeleteTokensModal';
 import SortPriorityPopover from '../../common/ui/SortPriorityPopover';
@@ -130,6 +131,8 @@ const TokensActions = ({
         >
           {t('标签管理')}
         </Button>
+
+        <ApiAddressPopover />
       </div>
 
       <div className='flex flex-col md:flex-row items-start md:items-center gap-2 w-full md:w-auto order-1 md:order-2'>

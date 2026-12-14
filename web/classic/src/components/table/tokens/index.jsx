@@ -39,6 +39,7 @@ import TokensFilters from './TokensFilters';
 import TokensDescription from './TokensDescription';
 import EditTokenModal from './modals/EditTokenModal';
 import CCSwitchModal from './modals/CCSwitchModal';
+import AstrLinkModal from './modals/AstrLinkModal';
 import ColumnSelectorModal from './modals/ColumnSelectorModal';
 import TokenGroupManageModal from './modals/TokenGroupManageModal';
 import { useTokensData } from '../../../hooks/tokens/useTokensData';
@@ -68,6 +69,7 @@ function TokensPage() {
   const [prefillKey, setPrefillKey] = useState('');
   const [ccSwitchVisible, setCCSwitchVisible] = useState(false);
   const [ccSwitchKey, setCCSwitchKey] = useState('');
+  const [astrLinkToken, setAstrLinkToken] = useState(null);
 
   // Keep latest data for handlers inside notifications
   useEffect(() => {
@@ -394,6 +396,13 @@ function TokensPage() {
         modelOptions={modelOptions}
       />
 
+      <AstrLinkModal
+        visible={Boolean(astrLinkToken)}
+        token={astrLinkToken}
+        fetchTokenKey={tokensData.fetchTokenKey}
+        onClose={() => setAstrLinkToken(null)}
+      />
+
       <CardPro
         type='type1'
         descriptionArea={<TokensDescription t={t} />}
@@ -435,7 +444,10 @@ function TokensPage() {
         })}
         t={tokensData.t}
       >
-        <TokensTable {...tokensData} />
+        <TokensTable
+          {...tokensData}
+          onOpenAstrLink={setAstrLinkToken}
+        />
       </CardPro>
     </>
   );

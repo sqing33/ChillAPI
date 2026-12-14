@@ -32,7 +32,9 @@ import {
   Typography,
   Input,
   Modal,
+  Spin,
 } from '@douyinfe/semi-ui';
+import { ExternalLink } from 'lucide-react';
 import {
   timestamp2string,
   renderGroup,
@@ -50,7 +52,8 @@ import {
 } from '@douyinfe/semi-icons';
 
 // progress color helper
-const getProgressColor = (pct) => {
+const getProgressColor = (pct, inactive = false) => {
+  if (inactive) return 'var(--semi-color-text-3)';
   if (pct === 100) return 'var(--semi-color-success)';
   if (pct <= 10) return 'var(--semi-color-danger)';
   if (pct <= 30) return 'var(--semi-color-warning)';
@@ -133,7 +136,8 @@ const renderTokenGroupColumn = (text, t) => {
   );
 };
 
-// Render token key column with show/hide and copy functionality
+// Render token key column: click the key opens a popover with the full key,
+// one-click copy actions, while keeping the show/hide toggle and copy menu.
 const renderTokenKey = (
   text,
   record,
@@ -143,68 +147,124 @@ const renderTokenKey = (
   toggleTokenVisibility,
   copyTokenKey,
   copyTokenConnectionString,
+  fetchTokenKey,
   t,
 ) => {
   const revealed = !!showKeys[record.id];
   const loading = !!loadingTokenKeys[record.id];
-  const keyValue =
-    revealed && resolvedTokenKeys[record.id]
-      ? resolvedTokenKeys[record.id]
-      : record.key || '';
+  const resolvedKey = resolvedTokenKeys[record.id];
+  const keyValue = revealed && resolvedKey ? resolvedKey : record.key || '';
   const displayedKey = keyValue ? `sk-${keyValue}` : '';
+  const fullKey = resolvedKey ? `sk-${resolvedKey}` : displayedKey;
+
+  const handlePopoverVisibleChange = (visible) => {
+    if (visible && !resolvedKey && !loading && fetchTokenKey) {
+      fetchTokenKey(record, { suppressError: true }).catch(() => {});
+    }
+  };
+
+  const popoverContent = (
+    <div className='w-80 max-w-[calc(100vw-2rem)] space-y-2 p-1'>
+      <div className='text-xs text-gray-400'>{t('完整密钥')}</div>
+      {loading ? (
+        <div className='flex items-center gap-2 py-1 text-xs'>
+          <Spin size='small' />
+          {t('加载中...')}
+        </div>
+      ) : (
+        <Input
+          readOnly
+          size='small'
+          value={fullKey}
+          className='font-mono text-xs'
+          onFocus={(e) => e.target.select()}
+        />
+      )}
+      <Space>
+        <Button
+          size='small'
+          type='primary'
+          icon={<IconCopy />}
+          loading={loading}
+          onClick={() => copyTokenKey(record)}
+        >
+          {t('复制密钥')}
+        </Button>
+        <Button
+          size='small'
+          type='tertiary'
+          loading={loading}
+          onClick={() => copyTokenConnectionString(record)}
+        >
+          {t('复制连接信息')}
+        </Button>
+      </Space>
+    </div>
+  );
 
   return (
     <div className='w-[200px]'>
-      <Input
-        readOnly
-        value={displayedKey}
-        size='small'
-        suffix={
-          <div className='flex items-center'>
-            <Button
-              theme='borderless'
-              size='small'
-              type='tertiary'
-              icon={revealed ? <IconEyeClosed /> : <IconEyeOpened />}
-              loading={loading}
-              aria-label='toggle token visibility'
-              onClick={async (e) => {
-                e.stopPropagation();
-                await toggleTokenVisibility(record);
-              }}
-            />
-            <Dropdown
-              trigger='click'
-              position='bottomRight'
-              clickToHide
-              menu={[
-                {
-                  node: 'item',
-                  name: t('复制密钥'),
-                  onClick: () => copyTokenKey(record),
-                },
-                {
-                  node: 'item',
-                  name: t('复制连接信息'),
-                  onClick: () => copyTokenConnectionString(record),
-                },
-              ]}
-            >
-              <Button
-                theme='borderless'
-                size='small'
-                type='tertiary'
-                icon={<IconCopy />}
-                loading={loading}
-                aria-label='copy token key'
-                onClick={async (e) => {
-                  e.stopPropagation();
-                }}
-              />
-            </Dropdown>
-          </div>
-        }
-      />
+      <div className='flex items-center gap-1'>
+        <Popover
+          content={popoverContent}
+          trigger='click'
+          position='bottom'
+          onVisibleChange={handlePopoverVisibleChange}
+        >
+          <Button
+            theme='borderless'
+            size='small'
+            type='tertiary'
+            className='min-w-0 flex-1 overflow-hidden px-1'
+            aria-label={t('查看完整密钥')}
+          >
+            <span className='block w-full truncate font-mono text-xs'>
+              {displayedKey || '—'}
+            </span>
+          </Button>
+        </Popover>
+        <Button
+          theme='borderless'
+          size='small'
+          type='tertiary'
+          icon={revealed ? <IconEyeClosed /> : <IconEyeOpened />}
+          loading={loading}
+          aria-label='toggle token visibility'
+          onClick={async (e) => {
+            e.stopPropagation();
+            await toggleTokenVisibility(record);
+          }}
+        />
+        <Dropdown
+          trigger='click'
+          position='bottomRight'
+          clickToHide
+          menu={[
+            {
+              node: 'item',
+              name: t('复制密钥'),
+              onClick: () => copyTokenKey(record),
+            },
+            {
+              node: 'item',
+              name: t('复制连接信息'),
+              onClick: () => copyTokenConnectionString(record),
+            },
+          ]}
+        >
+          <Button
+            theme='borderless'
+            size='small'
+            type='tertiary'
+            icon={<IconCopy />}
+            loading={loading}
+            aria-label='copy token key'
+            onClick={async (e) => {
+              e.stopPropagation();
+            }}
+          />
+        </Dropdown>
+      </div>
     </div>
   );
 };
@@ -318,10 +378,13 @@ const renderQuotaUsage = (text, record, t) => {
   const total = used + remain;
   if (record.unlimited_quota) {
     const popoverContent = (
-      <div className='text-xs p-2'>
+      <div className='space-y-1 p-2 text-xs'>
         <Paragraph copyable={{ content: renderQuota(used) }}>
           {t('已用额度')}: {renderQuota(used)}
         </Paragraph>
+        <p className='text-gray-400'>
+          {t('此令牌没有额度限制，请求仍会消耗用户余额或订阅额度。')}
+        </p>
       </div>
     );
     return (
@@ -332,18 +395,26 @@ const renderQuotaUsage = (text, record, t) => {
       </Popover>
     );
   }
-  const percent = total > 0 ? (remain / total) * 100 : 0;
+  const expired =
+    record.expired_time !== -1 && record.expired_time * 1000 <= Date.now();
+  const inactive = record.status !== 1 || remain <= 0 || expired;
+  const rawPercent = total > 0 ? (remain / total) * 100 : 0;
+  const percent = Math.min(100, Math.max(0, rawPercent));
+  const percentLabel = `${Number(percent.toFixed(1))}%`;
   const popoverContent = (
-    <div className='text-xs p-2'>
+    <div className='space-y-1 p-2 text-xs'>
+      <Paragraph copyable={{ content: renderQuota(remain) }}>
+        {t('剩余额度')}: {renderQuota(remain)} ({percentLabel})
+      </Paragraph>
       <Paragraph copyable={{ content: renderQuota(used) }}>
         {t('已用额度')}: {renderQuota(used)}
-      </Paragraph>
-      <Paragraph copyable={{ content: renderQuota(remain) }}>
-        {t('剩余额度')}: {renderQuota(remain)} ({percent.toFixed(0)}%)
       </Paragraph>
       <Paragraph copyable={{ content: renderQuota(total) }}>
         {t('总额度')}: {renderQuota(total)}
       </Paragraph>
+      <p className='text-gray-400'>
+        {t('总额度 = 已用 + 剩余；修改剩余额度会同时改变总额度与百分比。')}
+      </p>
     </div>
   );
   return (
@@ -361,9 +432,9 @@ const renderQuotaUsage = (text, record, t) => {
           </div>
           <Progress
             percent={percent}
-            stroke={getProgressColor(percent)}
+            stroke={getProgressColor(percent, inactive)}
             aria-label='quota usage'
-            format={() => `${percent.toFixed(0)}%`}
+            format={() => percentLabel}
             style={{ width: '100%', marginTop: '1px', marginBottom: 0 }}
           />
         </div>
@@ -381,6 +452,7 @@ const renderOperations = (
   setShowEdit,
   manageToken,
   refresh,
+  onOpenAstrLink,
   t,
 ) => {
   let chatsArray = [];
@@ -433,6 +505,15 @@ const renderOperations = (
           ></Button>
         </Dropdown>
       </SplitButtonGroup>
+
+      <Button
+        type='tertiary'
+        size='small'
+        icon={<ExternalLink size={14} />}
+        onClick={() => onOpenAstrLink?.(record)}
+      >
+        {t('AstrLink')}
+      </Button>
 
       {record.status === 1 ? (
         <Button
@@ -498,8 +579,10 @@ export const getTokensColumns = ({
   toggleTokenVisibility,
   copyTokenKey,
   copyTokenConnectionString,
+  fetchTokenKey,
   manageToken,
   onOpenLink,
+  onOpenAstrLink,
   setEditingToken,
   setShowEdit,
   refresh,
@@ -562,6 +645,7 @@ export const getTokensColumns = ({
           toggleTokenVisibility,
           copyTokenKey,
           copyTokenConnectionString,
+          fetchTokenKey,
           t,
         ),
     },
@@ -619,6 +703,7 @@ export const getTokensColumns = ({
           setShowEdit,
           manageToken,
           refresh,
+          onOpenAstrLink,
           t,
         ),
     },
