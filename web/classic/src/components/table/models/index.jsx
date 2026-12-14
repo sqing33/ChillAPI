@@ -203,7 +203,6 @@ const ModelsPage = () => {
               syncUpstream={modelsData.syncUpstream}
               previewing={modelsData.previewing}
               previewUpstreamDiff={modelsData.previewUpstreamDiff}
-              applyUpstreamOverwrite={modelsData.applyUpstreamOverwrite}
               compactMode={compactMode}
               setCompactMode={setCompactMode}
               setShowColumnSelector={setShowColumnSelector}

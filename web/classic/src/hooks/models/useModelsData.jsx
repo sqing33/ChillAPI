@@ -309,88 +309,71 @@ export const useModelsData = () => {
     await loadModels(page, pageSize);
   };
 
-  // Sync upstream models/vendors for missing models only
-  const syncUpstream = async (opts = {}) => {
-    const locale = opts?.locale;
+  // Apply selected metadata sync changes (preview -> selections contract)
+  const syncUpstream = async (payload = {}) => {
+    const { locale, sourceVersion, selections } = payload;
+    if (
+      !sourceVersion ||
+      !Array.isArray(selections) ||
+      selections.length === 0
+    ) {
+      showError(t('请先预览并选择要同步的元数据变更'));
+      return null;
+    }
     setSyncing(true);
     try {
-      const body = {};
-      if (locale) body.locale = locale;
-      const res = await API.post('/api/models/sync_upstream', body);
+      const res = await API.post('/api/models/sync_upstream', {
+        locale: locale || 'zh',
+        source_version: sourceVersion,
+        selections,
+      });
       const { success, message, data } = res.data || {};
       if (success) {
-        const createdModels = data?.created_models || 0;
-        const createdVendors = data?.created_vendors || 0;
-        const skipped = (data?.skipped_models || []).length || 0;
+        const createdModels = data?.created_models?.length || 0;
+        const updatedModels = data?.updated_models?.length || 0;
+        const createdVendors = data?.created_vendors?.length || 0;
         showSuccess(
           t(
-            `已同步：新增 ${createdModels} 模型，新增 ${createdVendors} 供应商，跳过 ${skipped} 项`,
+            `已同步：新增 ${createdModels} 模型，更新 ${updatedModels} 模型，新增 ${createdVendors} 供应商`,
           ),
         );
         await loadVendors();
         await refresh();
-      } else {
-        showError(message || t('同步失败'));
+        return data || {};
       }
+      showError(message || t('同步失败'));
+      return null;
     } catch (e) {
-      showError(t('同步失败'));
+      showError(e?.response?.data?.message || t('同步失败'));
+      return null;
+    } finally {
+      setSyncing(false);
     }
-    setSyncing(false);
   };
 
-  // Preview upstream differences
+  // Preview upstream metadata candidates with per-field local/upstream diffs
   const previewUpstreamDiff = async (opts = {}) => {
     const locale = opts?.locale;
     setPreviewing(true);
     try {
-      const url = `/api/models/sync_upstream/preview${locale ? `?locale=${locale}` : ''}`;
+      const url = `/api/models/sync_upstream/preview${
+        locale ? `?locale=${encodeURIComponent(locale)}` : ''
+      }`;
       const res = await API.get(url);
       const { success, message, data } = res.data || {};
-      if (success) {
-        return data || { missing: [], conflicts: [] };
+      if (success && data) {
+        return {
+          source: data.source || {},
+          candidates: Array.isArray(data.candidates) ? data.candidates : [],
+        };
       }
       showError(message || t('预览失败'));
-      return { missing: [], conflicts: [] };
+      return null;
     } catch (e) {
-      showError(t('预览失败'));
-      return { missing: [], conflicts: [] };
+      showError(e?.response?.data?.message || t('预览失败'));
+      return null;
     } finally {
       setPreviewing(false);
-    }
-  };
-
-  // Apply selected overwrite
-  const applyUpstreamOverwrite = async (payloadOrArray = []) => {
-    const isArray = Array.isArray(payloadOrArray);
-    const overwrite = isArray ? payloadOrArray : payloadOrArray.overwrite || [];
-    const locale = isArray ? undefined : payloadOrArray.locale;
-    setSyncing(true);
-    try {
-      const body = { overwrite };
-      if (locale) body.locale = locale;
-      const res = await API.post('/api/models/sync_upstream', body);
-      const { success, message, data } = res.data || {};
-      if (success) {
-        const createdModels = data?.created_models || 0;
-        const updatedModels = data?.updated_models || 0;
-        const createdVendors = data?.created_vendors || 0;
-        const skipped = (data?.skipped_models || []).length || 0;
-        showSuccess(
-          t(
-            `完成：新增 ${createdModels} 模型，更新 ${updatedModels} 模型，新增 ${createdVendors} 供应商，跳过 ${skipped} 项`,
-          ),
-        );
-        await loadVendors();
-        await refresh();
-        return true;
-      }
-      showError(message || t('同步失败'));
-      return false;
-    } catch (e) {
-      showError(t('同步失败'));
-      return false;
-    } finally {
-      setSyncing(false);
     }
   };
 
@@ -732,6 +715,5 @@ export const useModelsData = () => {
     previewing,
     syncUpstream,
     previewUpstreamDiff,
-    applyUpstreamOverwrite,
   };
 };

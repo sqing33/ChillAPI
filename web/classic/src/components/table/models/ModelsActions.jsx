@@ -25,7 +25,6 @@ import { Button, Modal, Popover, RadioGroup, Radio } from '@douyinfe/semi-ui';
 import { showSuccess, showError, copy } from '../../../helpers';
 import CompactModeToggle from '../../common/ui/CompactModeToggle';
 import SelectionNotification from './components/SelectionNotification';
-import UpstreamConflictModal from './modals/UpstreamConflictModal';
 import SyncWizardModal from './modals/SyncWizardModal';
 
 const ModelsActions = ({
@@ -38,7 +37,6 @@ const ModelsActions = ({
   previewing,
   syncUpstream,
   previewUpstreamDiff,
-  applyUpstreamOverwrite,
   compactMode,
   setCompactMode,
   setShowColumnSelector,
@@ -54,22 +52,10 @@ const ModelsActions = ({
   const [showGroupManagement, setShowGroupManagement] = useState(false);
   const [showAddPrefill, setShowAddPrefill] = useState(false);
   const [prefillInit, setPrefillInit] = useState({ id: undefined });
-  const [showConflict, setShowConflict] = useState(false);
-  const [conflicts, setConflicts] = useState([]);
   const [showSyncModal, setShowSyncModal] = useState(false);
-  const [syncLocale, setSyncLocale] = useState('zh');
 
-  const handleSyncUpstream = async (locale) => {
-    // 先预览
-    const data = await previewUpstreamDiff?.({ locale });
-    const conflictItems = data?.conflicts || [];
-    if (conflictItems.length > 0) {
-      setConflicts(conflictItems);
-      setShowConflict(true);
-      return;
-    }
-    // 无冲突，直接同步缺失
-    await syncUpstream?.({ locale });
+  const handleOpenSyncModal = () => {
+    setShowSyncModal(true);
   };
 
   // Handle delete selected models with confirmation
@@ -159,10 +145,7 @@ const ModelsActions = ({
             className='flex-1 md:flex-initial'
             size='small'
             loading={syncing || previewing}
-            onClick={() => {
-              setSyncLocale('zh');
-              setShowSyncModal(true);
-            }}
+            onClick={handleOpenSyncModal}
           >
             {t('同步')}
           </Button>
@@ -241,13 +224,8 @@ const ModelsActions = ({
         onClose={() => setShowSyncModal(false)}
         loading={syncing || previewing}
         t={t}
-        onConfirm={async ({ option, locale }) => {
-          setSyncLocale(locale);
-          if (option === 'official') {
-            await handleSyncUpstream(locale);
-          }
-          setShowSyncModal(false);
-        }}
+        onPreview={previewUpstreamDiff}
+        onSync={syncUpstream}
       />
 
       <MissingModelsModal
@@ -273,19 +251,6 @@ const ModelsActions = ({
         onSuccess={() => setShowAddPrefill(false)}
       />
 
-      <UpstreamConflictModal
-        visible={showConflict}
-        onClose={() => setShowConflict(false)}
-        conflicts={conflicts}
-        onSubmit={async (payload) => {
-          return await applyUpstreamOverwrite?.({
-            overwrite: payload,
-            locale: syncLocale,
-          });
-        }}
-        t={t}
-        loading={syncing}
-      />
     </>
   );
 };
