@@ -56,6 +56,9 @@ const INITIAL_INPUTS = {
   'payload_capture_setting.max_payload_bytes': 49152,
   'payload_capture_setting.retention_days': 7,
   'payload_capture_setting.session_gap_minutes': 30,
+  'log_setting.user_export_enabled': true,
+  'log_setting.max_range_days': 365,
+  'system_task_setting.retention_days': 30,
 };
 
 export default function SettingsLog(props) {
@@ -75,6 +78,18 @@ export default function SettingsLog(props) {
     );
 
     if (!updateArray.length) return showWarning(t('你似乎并没有修改什么'));
+    if (
+      !Number.isInteger(Number(inputs['log_setting.max_range_days'])) ||
+      Number(inputs['log_setting.max_range_days']) < 1
+    ) {
+      return showError(t('日志查询最长范围至少为 1 天'));
+    }
+    if (
+      !Number.isInteger(Number(inputs['system_task_setting.retention_days'])) ||
+      Number(inputs['system_task_setting.retention_days']) < 1
+    ) {
+      return showError(t('系统任务历史至少保留 1 天'));
+    }
     const requestQueue = updateArray.map((item) => {
       const raw = inputs[item.key];
       // option 接口只接受字符串：布尔与数字都要显式转换，否则 axios 会传
@@ -248,6 +263,51 @@ export default function SettingsLog(props) {
           style={{ marginBottom: 15 }}
         >
           <Form.Section text={t('日志设置')}>
+            <Row gutter={16}>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Switch
+                  field={'log_setting.user_export_enabled'}
+                  label={t('允许普通用户导出日志')}
+                  size='default'
+                  checkedText='｜'
+                  uncheckedText='〇'
+                  onChange={(value) => {
+                    setInputs({
+                      ...inputs,
+                      'log_setting.user_export_enabled': value,
+                    });
+                  }}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  field={'log_setting.max_range_days'}
+                  label={t('日志查询最长范围（天）')}
+                  min={1}
+                  max={3650}
+                  onChange={(value) => {
+                    setInputs({
+                      ...inputs,
+                      'log_setting.max_range_days': Number(value),
+                    });
+                  }}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  field={'system_task_setting.retention_days'}
+                  label={t('系统任务历史保留天数')}
+                  min={1}
+                  max={3650}
+                  onChange={(value) => {
+                    setInputs({
+                      ...inputs,
+                      'system_task_setting.retention_days': Number(value),
+                    });
+                  }}
+                />
+              </Col>
+            </Row>
             <Row gutter={16}>
               <Col xs={24} sm={12} md={8} lg={8} xl={8}>
                 <Form.Switch

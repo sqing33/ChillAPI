@@ -72,6 +72,10 @@ export default function SettingsPerformance(props) {
     'performance_setting.monitor_cpu_threshold': 90,
     'performance_setting.monitor_memory_threshold': 90,
     'performance_setting.monitor_disk_threshold': 95,
+    'perf_metrics_setting.enabled': true,
+    'perf_metrics_setting.flush_interval': 5,
+    'perf_metrics_setting.bucket_time': 'hour',
+    'perf_metrics_setting.retention_days': 0,
   });
   const refForm = useRef();
   const [inputsRow, setInputsRow] = useState(inputs);
@@ -386,6 +390,63 @@ export default function SettingsPerformance(props) {
                     'performance_setting.monitor_disk_threshold',
                   )}
                   disabled={!inputs['performance_setting.monitor_enabled']}
+                />
+              </Col>
+            </Row>
+            <div className='mb-2 mt-6 text-sm font-medium'>
+              {t('模型性能指标')}
+            </div>
+            <Row gutter={16}>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Switch
+                  field={'perf_metrics_setting.enabled'}
+                  label={t('启用模型性能指标')}
+                  extraText={t('记录模型请求的成功率、延迟与吞吐指标')}
+                  size='default'
+                  checkedText='｜'
+                  uncheckedText='〇'
+                  onChange={handleFieldChange('perf_metrics_setting.enabled')}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  field={'perf_metrics_setting.flush_interval'}
+                  label={t('刷新间隔（分钟）')}
+                  min={1}
+                  max={1440}
+                  disabled={!inputs['perf_metrics_setting.enabled']}
+                  onChange={handleFieldChange(
+                    'perf_metrics_setting.flush_interval',
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Select
+                  field={'perf_metrics_setting.bucket_time'}
+                  label={t('聚合时间粒度')}
+                  style={{ width: '100%' }}
+                  disabled={!inputs['perf_metrics_setting.enabled']}
+                  optionList={[
+                    { value: 'minute', label: t('分钟') },
+                    { value: '5min', label: t('5 分钟') },
+                    { value: 'hour', label: t('小时') },
+                  ]}
+                  onChange={handleFieldChange(
+                    'perf_metrics_setting.bucket_time',
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.InputNumber
+                  field={'perf_metrics_setting.retention_days'}
+                  label={t('指标保留天数')}
+                  min={0}
+                  max={3650}
+                  extraText={t('0 表示永久保留')}
+                  disabled={!inputs['perf_metrics_setting.enabled']}
+                  onChange={handleFieldChange(
+                    'perf_metrics_setting.retention_days',
+                  )}
                 />
               </Col>
             </Row>
