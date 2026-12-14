@@ -79,6 +79,7 @@ const routerMap = {
   'video-studio': '/video-studio',
   tools: '/tools',
   personal: '/personal',
+  security: '/security',
 };
 
 const SiderBar = ({ onNavigate = () => {} }) => {
@@ -254,6 +255,11 @@ const SiderBar = ({ onNavigate = () => {} }) => {
         text: t('个人设置'),
         itemKey: 'personal',
         to: '/personal',
+      },
+      {
+        text: t('安全中心'),
+        itemKey: 'security',
+        to: '/security',
       },
     ];
 

@@ -79,6 +79,7 @@ const AccountManagement = ({
   passkeyDeleteLoading,
   onPasskeyRegister,
   onPasskeyDelete,
+  defaultTab = 'binding',
 }) => {
   const renderAccountInfo = (accountId, label) => {
     if (!accountId || accountId === '') {
@@ -252,7 +253,7 @@ const AccountManagement = ({
         </div>
       </div>
 
-      <Tabs type='card' defaultActiveKey='binding'>
+      <Tabs type='card' defaultActiveKey={defaultTab}>
         {/* 账户绑定 Tab */}
         <TabPane
           tab={

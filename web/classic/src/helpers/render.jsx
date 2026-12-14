@@ -90,6 +90,7 @@ import {
   Trophy,
   Activity,
   Check,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   SiAtlassian,
@@ -176,6 +177,8 @@ export function getLucideIcon(key, selected = false) {
     case 'user':
     case 'personal':
       return <User {...commonProps} color={iconColor} />;
+    case 'security':
+      return <ShieldCheck {...commonProps} color={iconColor} />;
     case 'models':
       return <Package {...commonProps} color={iconColor} />;
     case 'deployment':

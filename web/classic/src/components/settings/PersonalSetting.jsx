@@ -33,6 +33,7 @@ import {
 } from '../../helpers';
 import { UserContext } from '../../context/User';
 import { Modal, Button } from '@douyinfe/semi-ui';
+import { ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 // 导入子组件
@@ -52,7 +53,7 @@ import { useSecurityProof } from '../../hooks/common/useSecurityProof';
 import { secureProofHeaders } from '../../services/securityProof';
 import TopUp from '../topup';
 
-const PersonalSetting = () => {
+const PersonalSetting = ({ securityOnly = false } = {}) => {
   const [userState, userDispatch] = useContext(UserContext);
   let navigate = useNavigate();
   const { t } = useTranslation();
@@ -718,75 +719,131 @@ const PersonalSetting = () => {
     <div className='mt-[60px]'>
       <div className='flex justify-center'>
         <div className='w-full max-w-7xl mx-auto px-2'>
-          {/* 顶部用户信息区域 */}
-          <UserInfoHeader t={t} userState={userState} onLogout={handleLogout} />
+          {securityOnly ? (
+            <>
+              <div className='px-2 mb-4 md:mb-6'>
+                <div className='flex items-center gap-2'>
+                  <ShieldCheck
+                    size={24}
+                    className='text-[var(--semi-color-primary)]'
+                  />
+                  <h1 className='text-2xl font-semibold'>
+                    {t('安全中心')}
+                  </h1>
+                </div>
+                <div className='mt-1 text-sm text-[var(--semi-color-text-2)]'>
+                  {t('管理登录认证、会话、访问令牌与账户安全')}
+                </div>
+              </div>
+              <div className='px-2'>
+                <AccountManagement
+                  t={t}
+                  userState={userState}
+                  status={status}
+                  systemToken={systemToken}
+                  setShowEmailBindModal={(visible) => {
+                    if (visible) {
+                      setEmailFlow(null);
+                      setDisableButton(false);
+                      setCountdown(30);
+                    }
+                    setShowEmailBindModal(visible);
+                  }}
+                  setShowWeChatBindModal={setShowWeChatBindModal}
+                  generateAccessToken={generateAccessToken}
+                  handleSystemTokenClick={handleSystemTokenClick}
+                  revokeAccessToken={revokeAccessToken}
+                  revokingAccessToken={revokingAccessToken}
+                  accessTokenStatus={accessTokenStatus}
+                  setShowChangePasswordModal={setShowChangePasswordModal}
+                  setShowAccountDeleteModal={setShowAccountDeleteModal}
+                  passkeyStatus={passkeyStatus}
+                  passkeySupported={passkeySupported}
+                  passkeyRegisterLoading={passkeyRegisterLoading}
+                  passkeyDeleteLoading={passkeyDeleteLoading}
+                  onPasskeyRegister={handleRegisterPasskey}
+                  onPasskeyDelete={handleRemovePasskey}
+                  defaultTab='security'
+                />
+              </div>
+              <div className='mt-4 md:mt-6 grid grid-cols-1 xl:grid-cols-2 items-start gap-4 md:gap-6'>
+                <ScopedAccessTokensCard />
+                <LoginSessionsCard />
+              </div>
+            </>
+          ) : (
+            <>
+              {/* 顶部用户信息区域 */}
+              <UserInfoHeader t={t} userState={userState} onLogout={handleLogout} />
 
-          {/* 签到日历 - 仅在启用时显示 */}
-          {status?.checkin_enabled && (
-            <div className='mt-4 md:mt-6'>
-              <CheckinCalendar
-                t={t}
-                status={status}
-                turnstileEnabled={turnstileEnabled}
-                turnstileSiteKey={turnstileSiteKey}
-              />
-            </div>
+              {/* 签到日历 - 仅在启用时显示 */}
+              {status?.checkin_enabled && (
+                <div className='mt-4 md:mt-6'>
+                  <CheckinCalendar
+                    t={t}
+                    status={status}
+                    turnstileEnabled={turnstileEnabled}
+                    turnstileSiteKey={turnstileSiteKey}
+                  />
+                </div>
+              )}
+
+              <div className='mt-4 md:mt-6'>
+                <TopUp embedded />
+              </div>
+
+              {/* 账户管理和其他设置 */}
+              <div className='grid grid-cols-1 xl:grid-cols-2 items-start gap-4 md:gap-6 mt-4 md:mt-6'>
+                {/* 左侧：账户管理设置 */}
+                <div className='flex flex-col gap-4 md:gap-6'>
+                  <AccountManagement
+                    t={t}
+                    userState={userState}
+                    status={status}
+                    systemToken={systemToken}
+                    setShowEmailBindModal={(visible) => {
+                      if (visible) {
+                        setEmailFlow(null);
+                        setDisableButton(false);
+                        setCountdown(30);
+                      }
+                      setShowEmailBindModal(visible);
+                    }}
+                    setShowWeChatBindModal={setShowWeChatBindModal}
+                    generateAccessToken={generateAccessToken}
+                    handleSystemTokenClick={handleSystemTokenClick}
+                    revokeAccessToken={revokeAccessToken}
+                    revokingAccessToken={revokingAccessToken}
+                    accessTokenStatus={accessTokenStatus}
+                    setShowChangePasswordModal={setShowChangePasswordModal}
+                    setShowAccountDeleteModal={setShowAccountDeleteModal}
+                    passkeyStatus={passkeyStatus}
+                    passkeySupported={passkeySupported}
+                    passkeyRegisterLoading={passkeyRegisterLoading}
+                    passkeyDeleteLoading={passkeyDeleteLoading}
+                    onPasskeyRegister={handleRegisterPasskey}
+                    onPasskeyDelete={handleRemovePasskey}
+                  />
+
+                  {/* 登录设备 / 会话管理 */}
+                  <ScopedAccessTokensCard />
+
+                  <LoginSessionsCard />
+
+                  {/* 偏好设置（语言等） */}
+                  <PreferencesSettings t={t} />
+                </div>
+
+                {/* 右侧：其他设置 */}
+                <NotificationSettings
+                  t={t}
+                  notificationSettings={notificationSettings}
+                  handleNotificationSettingChange={handleNotificationSettingChange}
+                  saveNotificationSettings={saveNotificationSettings}
+                />
+              </div>
+            </>
           )}
-
-          <div className='mt-4 md:mt-6'>
-            <TopUp embedded />
-          </div>
-
-          {/* 账户管理和其他设置 */}
-          <div className='grid grid-cols-1 xl:grid-cols-2 items-start gap-4 md:gap-6 mt-4 md:mt-6'>
-            {/* 左侧：账户管理设置 */}
-            <div className='flex flex-col gap-4 md:gap-6'>
-              <AccountManagement
-                t={t}
-                userState={userState}
-                status={status}
-                systemToken={systemToken}
-                setShowEmailBindModal={(visible) => {
-                  if (visible) {
-                    setEmailFlow(null);
-                    setDisableButton(false);
-                    setCountdown(30);
-                  }
-                  setShowEmailBindModal(visible);
-                }}
-                setShowWeChatBindModal={setShowWeChatBindModal}
-                generateAccessToken={generateAccessToken}
-                handleSystemTokenClick={handleSystemTokenClick}
-                revokeAccessToken={revokeAccessToken}
-                revokingAccessToken={revokingAccessToken}
-                accessTokenStatus={accessTokenStatus}
-                setShowChangePasswordModal={setShowChangePasswordModal}
-                setShowAccountDeleteModal={setShowAccountDeleteModal}
-                passkeyStatus={passkeyStatus}
-                passkeySupported={passkeySupported}
-                passkeyRegisterLoading={passkeyRegisterLoading}
-                passkeyDeleteLoading={passkeyDeleteLoading}
-                onPasskeyRegister={handleRegisterPasskey}
-                onPasskeyDelete={handleRemovePasskey}
-              />
-
-              {/* 登录设备 / 会话管理 */}
-              <ScopedAccessTokensCard />
-
-              <LoginSessionsCard />
-
-              {/* 偏好设置（语言等） */}
-              <PreferencesSettings t={t} />
-            </div>
-
-            {/* 右侧：其他设置 */}
-            <NotificationSettings
-              t={t}
-              notificationSettings={notificationSettings}
-              handleNotificationSettingChange={handleNotificationSettingChange}
-              saveNotificationSettings={saveNotificationSettings}
-            />
-          </div>
         </div>
       </div>
 

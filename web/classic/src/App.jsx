@@ -343,6 +343,16 @@ function App() {
           }
         />
         <Route
+          path='/security'
+          element={
+            <PrivateRoute>
+              <Suspense fallback={<Loading></Loading>} key={location.pathname}>
+                <PersonalSetting securityOnly />
+              </Suspense>
+            </PrivateRoute>
+          }
+        />
+        <Route
           path='/topup'
           element={
             <PrivateRoute>
