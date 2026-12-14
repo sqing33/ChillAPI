@@ -21,29 +21,39 @@ import { useEffect, useState } from 'react';
 import { fetchTokenKeys, getServerAddress } from '../../helpers/token';
 import { showError } from '../../helpers';
 
-export function useTokenKeys(id) {
+export function useTokenKeys(id, enabled = true) {
   const [keys, setKeys] = useState([]);
-  const [serverAddress, setServerAddress] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [serverAddress, setServerAddress] = useState(getServerAddress());
+  const [isLoading, setIsLoading] = useState(enabled);
 
   useEffect(() => {
+    let cancelled = false;
+    setServerAddress(getServerAddress());
+    if (!enabled) {
+      setKeys([]);
+      setIsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const loadAllData = async () => {
+      setIsLoading(true);
       const fetchedKeys = await fetchTokenKeys();
+      if (cancelled) return;
       if (fetchedKeys.length === 0) {
         showError('当前没有可用的启用令牌，请确认是否有令牌处于启用状态！');
-        setTimeout(() => {
-          window.location.href = '/token';
-        }, 1500); // 延迟 1.5 秒后跳转
       }
       setKeys(fetchedKeys);
+      setServerAddress(getServerAddress());
       setIsLoading(false);
-
-      const address = getServerAddress();
-      setServerAddress(address);
     };
 
     loadAllData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
 
   return { keys, serverAddress, isLoading };
 }
