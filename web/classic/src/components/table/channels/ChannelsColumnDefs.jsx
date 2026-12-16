@@ -24,7 +24,6 @@ import {
   InputNumber,
   Modal,
   Space,
-  SplitButtonGroup,
   Tag,
   Tooltip,
   Typography,
@@ -835,27 +834,16 @@ export const getChannelsColumns = ({
 
           return (
             <Space wrap>
-              <SplitButtonGroup
-                className='overflow-hidden'
-                aria-label={t('测试单个渠道操作项目组')}
+              <Button
+                size='small'
+                type='tertiary'
+                onClick={() => {
+                  setCurrentTestChannel(record);
+                  setShowModelTestModal(true);
+                }}
               >
-                <Button
-                  size='small'
-                  type='tertiary'
-                  onClick={() => testChannel(record, '')}
-                >
-                  {t('测试')}
-                </Button>
-                <Button
-                  size='small'
-                  type='tertiary'
-                  icon={<IconTreeTriangleDown />}
-                  onClick={() => {
-                    setCurrentTestChannel(record);
-                    setShowModelTestModal(true);
-                  }}
-                />
-              </SplitButtonGroup>
+                {t('测试')}
+              </Button>
 
               {record.status === 1 ? (
                 <Button
