@@ -95,6 +95,7 @@ func GetStatus(c *gin.Context) {
 		"password_login_enabled":        common.PasswordLoginEnabled,
 		"password_register_enabled":     common.PasswordRegisterEnabled,
 		"default_use_auto_group":        setting.DefaultUseAutoGroup,
+		"image_model_settings":          common.OptionMap["ImageModelSettings"],
 
 		// 管理页自动刷新。/api/option/ 只有 root 能读，而令牌管理与两个日志页
 		// 所有登录用户可见，所以配置必须经这里下发。

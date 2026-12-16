@@ -552,6 +552,8 @@ type LogFilter struct {
 	StartTimestamp    int64
 	EndTimestamp      int64
 	ModelName         string
+	ModelNames        []string
+	ExcludeModelNames []string
 	Username          string
 	TokenName         string
 	Channel           int
@@ -565,8 +567,13 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 	if f.Type != LogTypeUnknown {
 		tx = tx.Where("logs.type = ?", f.Type)
 	}
-	if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", f.ModelName); err != nil {
+	if len(f.ModelNames) > 0 {
+		tx = tx.Where("logs.model_name IN ?", f.ModelNames)
+	} else if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", f.ModelName); err != nil {
 		return nil, err
+	}
+	if len(f.ExcludeModelNames) > 0 {
+		tx = tx.Where("logs.model_name NOT IN ?", f.ExcludeModelNames)
 	}
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.username", f.Username); err != nil {
 		return nil, err
@@ -789,35 +796,37 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 }
 
 type Stat struct {
-	Quota int `json:"quota"`
-	Rpm   int `json:"rpm"`
-	Tpm   int `json:"tpm"`
+	Quota            int `json:"quota"`
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	Rpm              int `json:"rpm"`
+	Tpm              int `json:"tpm"`
 }
 
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
+func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, modelNames []string, excludeModelNames []string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
 	logs, err := applyExplicitLogTextFilter(LOG_DB, "logs.username", username)
 	if err != nil {
 		return stat, err
 	}
-	return sumUsedQuota(logs, startTimestamp, endTimestamp, modelName, tokenName, channel, group)
+	return sumUsedQuota(logs, startTimestamp, endTimestamp, modelName, modelNames, excludeModelNames, tokenName, channel, group)
 }
 
-func SumUserUsedQuota(userId int, startTimestamp, endTimestamp int64, modelName, tokenName string, channel int, group string) (Stat, error) {
+func SumUserUsedQuota(userId int, startTimestamp, endTimestamp int64, modelName string, modelNames []string, excludeModelNames []string, tokenName string, channel int, group string) (Stat, error) {
 	if userId <= 0 {
 		return Stat{}, common.NewMessage("Invalid user ID")
 	}
-	return sumUsedQuota(LOG_DB.Where("logs.user_id = ?", userId), startTimestamp, endTimestamp, modelName, tokenName, channel, group)
+	return sumUsedQuota(LOG_DB.Where("logs.user_id = ?", userId), startTimestamp, endTimestamp, modelName, modelNames, excludeModelNames, tokenName, channel, group)
 }
 
-func sumUsedQuota(logs *gorm.DB, startTimestamp, endTimestamp int64, modelName, tokenName string, channel int, group string) (stat Stat, err error) {
-	filter := LogFilter{Type: LogTypeConsume, ModelName: modelName, TokenName: tokenName, Channel: channel, Group: group}
+func sumUsedQuota(logs *gorm.DB, startTimestamp, endTimestamp int64, modelName string, modelNames []string, excludeModelNames []string, tokenName string, channel int, group string) (stat Stat, err error) {
+	filter := LogFilter{Type: LogTypeConsume, ModelName: modelName, ModelNames: modelNames, ExcludeModelNames: excludeModelNames, TokenName: tokenName, Channel: channel, Group: group}
 	logs, err = filter.apply(logs.Table("logs"))
 	if err != nil {
 		return stat, err
 	}
 	// Quota uses the requested time range. Rates use the same logs over the last minute.
 	logs = logs.Session(&gorm.Session{})
-	quotaQuery := logs.Select("COALESCE(sum(quota), 0) quota")
+	quotaQuery := logs.Select("COALESCE(sum(quota), 0) quota, COALESCE(sum(prompt_tokens), 0) prompt_tokens, COALESCE(sum(completion_tokens), 0) completion_tokens")
 	if startTimestamp != 0 {
 		quotaQuery = quotaQuery.Where("created_at >= ?", startTimestamp)
 	}
