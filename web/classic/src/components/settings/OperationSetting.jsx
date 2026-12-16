@@ -127,10 +127,8 @@ const OperationSetting = () => {
   return (
     <>
       <Spin spinning={loading} size='large'>
-        {/* 通用设置 */}
-        <Card style={{ marginTop: '10px' }}>
-          <SettingsGeneral options={inputs} refresh={onRefresh} />
-        </Card>
+        {/* 个性化设置与通用设置（组件内部各自一张独立卡片） */}
+        <SettingsGeneral options={inputs} refresh={onRefresh} />
         {/* 顶栏模块管理 */}
         <div style={{ marginTop: '10px' }}>
           <SettingsHeaderNavModules options={inputs} refresh={onRefresh} />

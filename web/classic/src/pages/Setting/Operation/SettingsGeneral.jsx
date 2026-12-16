@@ -21,6 +21,7 @@ import React, { useEffect, useState, useRef, useMemo } from 'react';
 import {
   Banner,
   Button,
+  Card,
   Col,
   Form,
   Row,
@@ -251,298 +252,306 @@ export default function GeneralSettings(props) {
           getFormApi={(formAPI) => (refForm.current = formAPI)}
           style={{ marginBottom: 15 }}
         >
-          <Form.Section text={t('个性化设置')}>
-            <Row gutter={16}>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'SystemName'}
-                  label={t('系统名称')}
-                  initValue={''}
-                  placeholder={t('在此输入系统名称')}
-                  onChange={handleFieldChange('SystemName')}
-                  showClear
-                />
-              </Col>
-              <Col xs={24} sm={24} md={16} lg={16} xl={16}>
-                <BrandingUploader
-                  field={'Logo'}
-                  label={t('站点图标 / Logo')}
-                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
-                  extraText={t('留空使用默认图标')}
-                  value={inputs.Logo}
-                  onChange={handleFieldChange('Logo')}
-                />
-              </Col>
-              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
-                <BrandingUploader
-                  field={'ConsoleBackgroundURL'}
-                  label={t('控制台背景图')}
-                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
-                  extraText={t('登录后控制台的背景，清空则恢复默认')}
-                  value={inputs.ConsoleBackgroundURL}
-                  onChange={handleFieldChange('ConsoleBackgroundURL')}
-                  previewHeight={96}
-                />
-              </Col>
-              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
-                <BrandingUploader
-                  field={'LoginBackgroundURL'}
-                  label={t('登录 / 注册页背景图')}
-                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
-                  extraText={t('未登录时登录与注册页的背景，清空则恢复默认')}
-                  value={inputs.LoginBackgroundURL}
-                  onChange={handleFieldChange('LoginBackgroundURL')}
-                  previewHeight={96}
-                />
-              </Col>
-              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
-                <BrandingUploader
-                  field={'PricingBackgroundURL'}
-                  label={t('模型定价页背景图')}
-                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
-                  extraText={t('模型定价页的背景，清空则恢复默认')}
-                  value={inputs.PricingBackgroundURL}
-                  onChange={handleFieldChange('PricingBackgroundURL')}
-                  previewHeight={96}
-                />
-              </Col>
-              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
-                <BrandingUploader
-                  field={'HomeShowcaseBackgroundURL'}
-                  label={t('首页展示背景图')}
-                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
-                  extraText={t('首页展示区的背景，清空则恢复默认')}
-                  value={inputs.HomeShowcaseBackgroundURL}
-                  onChange={handleFieldChange('HomeShowcaseBackgroundURL')}
-                  previewHeight={96}
-                />
-              </Col>
-              <Col xs={24} sm={24} md={12} lg={12} xl={12}>
-                <BrandingUploader
-                  field={'CoverBackgroundURL'}
-                  label={t('卡片封面背景图')}
-                  placeholder={t('上传图片，或填写 https://... / /xxx.png')}
-                  extraText={t(
-                    '充值卡、邀请卡、个人信息卡片的封面，清空则恢复默认',
-                  )}
-                  value={inputs.CoverBackgroundURL}
-                  onChange={handleFieldChange('CoverBackgroundURL')}
-                  previewHeight={96}
-                />
-              </Col>
-            </Row>
-            <Button size='default' onClick={onSubmit} loading={loading}>
-              {t('保存个性化设置')}
-            </Button>
-          </Form.Section>
-
-          <Form.Section text={t('通用设置')}>
-            <Row gutter={16}>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'TopUpLink'}
-                  label={t('充值链接')}
-                  initValue={''}
-                  placeholder={t('例如发卡网站的购买链接')}
-                  onChange={handleFieldChange('TopUpLink')}
-                  showClear
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'general_setting.docs_link'}
-                  label={t('文档地址')}
-                  initValue={''}
-                  placeholder={t('例如 https://docs.newapi.pro')}
-                  onChange={handleFieldChange('general_setting.docs_link')}
-                  showClear
-                />
-              </Col>
-              {/* 单位美元额度已合入汇率组合控件（TOKENS 模式下编辑），不再单独展示 */}
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'RetryTimes'}
-                  label={t('失败重试次数')}
-                  initValue={''}
-                  placeholder={t('失败重试次数')}
-                  onChange={handleFieldChange('RetryTimes')}
-                  showClear
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'ChannelRetryTimes'}
-                  label={t('同渠道重试次数')}
-                  initValue={''}
-                  placeholder={t('同渠道重试次数')}
-                  onChange={handleFieldChange('ChannelRetryTimes')}
-                  extraText={t(
-                    '在降低优先级换渠道之前，同一渠道原地重试的次数。多 key 渠道每次重试会换一个 key',
-                  )}
-                  showClear
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'ChannelRetrySlowFailSeconds'}
-                  label={t('慢失败阈值（秒）')}
-                  initValue={''}
-                  placeholder={t('慢失败阈值（秒）')}
-                  onChange={handleFieldChange('ChannelRetrySlowFailSeconds')}
-                  extraText={t(
-                    '单次尝试耗时超过该值且失败时记为慢失败，0 表示不启用',
-                  )}
-                  showClear
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Input
-                  field={'ChannelRetrySlowFailCount'}
-                  label={t('慢失败连续次数')}
-                  initValue={''}
-                  placeholder={t('慢失败连续次数')}
-                  onChange={handleFieldChange('ChannelRetrySlowFailCount')}
-                  extraText={t(
-                    '连续出现该次数的慢失败后，立即放弃同渠道重试并换渠道，0 表示不启用',
-                  )}
-                  showClear
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Select
-                  field='general_setting.quota_display_type'
-                  label={t('额度展示类型')}
-                  extraText={quotaDisplayTypeDesc}
-                  onChange={handleFieldChange(
-                    'general_setting.quota_display_type',
-                  )}
-                >
-                  <Form.Select.Option value='USD'>USD ($)</Form.Select.Option>
-                  <Form.Select.Option value='CNY'>CNY (¥)</Form.Select.Option>
-                  {showTokensOption && (
-                    <Form.Select.Option value='TOKENS'>
-                      Tokens
-                    </Form.Select.Option>
-                  )}
-                  <Form.Select.Option value='CUSTOM'>
-                    {t('自定义货币')}
-                  </Form.Select.Option>
-                </Form.Select>
-              </Col>
-              {quotaDisplayType !== 'USD' && (
+          <Card style={{ marginTop: '10px' }}>
+            <Form.Section text={t('个性化设置')}>
+              <Row gutter={16}>
                 <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                  <Form.Slot label={rateLabel}>
-                    <Input
-                      prefix='1 USD = '
-                      suffix={rateSuffix}
-                      value={combinedRate}
-                      onChange={onCombinedRateChange}
-                    />
-                    <Text
-                      type='tertiary'
-                      size='small'
-                      style={{ marginTop: 4, display: 'block' }}
-                    >
-                      {rateExtraText}
-                    </Text>
-                  </Form.Slot>
+                  <Form.Input
+                    field={'SystemName'}
+                    label={t('系统名称')}
+                    initValue={''}
+                    placeholder={t('在此输入系统名称')}
+                    onChange={handleFieldChange('SystemName')}
+                    showClear
+                  />
                 </Col>
-              )}
-              <Col
-                xs={24}
-                sm={12}
-                md={8}
-                lg={8}
-                xl={8}
-                style={
-                  quotaDisplayType !== 'CUSTOM'
-                    ? { display: 'none' }
-                    : undefined
-                }
-              >
-                <Form.Input
-                  field='general_setting.custom_currency_symbol'
-                  label={t('自定义货币符号')}
-                  extraText={t(
-                    '自定义货币符号将显示在所有额度数值前，例如 €1.50',
-                  )}
-                  placeholder={t('例如 €, £, Rp, ₩, ₹...')}
-                  onChange={handleFieldChange(
-                    'general_setting.custom_currency_symbol',
-                  )}
-                  showClear
-                />
-              </Col>
-              <Col span={24}>
-                <Text type='tertiary' size='small'>
-                  {t('预览效果')}：{previewText}
-                </Text>
-              </Col>
-            </Row>
-            <Row gutter={16}>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Switch
-                  field={'DisplayTokenStatEnabled'}
-                  label={t('额度查询接口返回令牌额度而非用户额度')}
-                  size='default'
-                  checkedText='｜'
-                  uncheckedText='〇'
-                  onChange={handleFieldChange('DisplayTokenStatEnabled')}
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Switch
-                  field={'DefaultCollapseSidebar'}
-                  label={t('默认折叠侧边栏')}
-                  size='default'
-                  checkedText='｜'
-                  uncheckedText='〇'
-                  onChange={handleFieldChange('DefaultCollapseSidebar')}
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Switch
-                  field={'DemoSiteEnabled'}
-                  label={t('演示站点模式')}
-                  size='default'
-                  checkedText='｜'
-                  uncheckedText='〇'
-                  onChange={handleFieldChange('DemoSiteEnabled')}
-                />
-              </Col>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.Switch
-                  field={'SelfUseModeEnabled'}
-                  label={t('自用模式')}
-                  extraText={t('开启后不限制：必须设置模型倍率')}
-                  size='default'
-                  checkedText='｜'
-                  uncheckedText='〇'
-                  onChange={handleFieldChange('SelfUseModeEnabled')}
-                />
-              </Col>
-            </Row>
-            <Row gutter={16}>
-              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
-                <Form.InputNumber
-                  label={t('用户最大令牌数量')}
-                  field={'token_setting.max_user_tokens'}
-                  step={1}
-                  min={1}
-                  extraText={t(
-                    '每个用户最多可创建的令牌数量，默认 1000，设置过大可能会影响性能',
-                  )}
-                  placeholder={'1000'}
-                  onChange={handleFieldChange('token_setting.max_user_tokens')}
-                />
-              </Col>
-            </Row>
-            <Row>
-              <Button size='default' onClick={onSubmit}>
-                {t('保存通用设置')}
-              </Button>
-            </Row>
-          </Form.Section>
+                <Col xs={24} sm={24} md={16} lg={16} xl={16}>
+                  <BrandingUploader
+                    field={'Logo'}
+                    label={t('站点图标 / Logo')}
+                    placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                    extraText={t('留空使用默认图标')}
+                    value={inputs.Logo}
+                    onChange={handleFieldChange('Logo')}
+                  />
+                </Col>
+                <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                  <BrandingUploader
+                    field={'ConsoleBackgroundURL'}
+                    label={t('控制台背景图')}
+                    placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                    extraText={t('登录后控制台的背景，清空则恢复默认')}
+                    value={inputs.ConsoleBackgroundURL}
+                    onChange={handleFieldChange('ConsoleBackgroundURL')}
+                    previewHeight={96}
+                  />
+                </Col>
+                <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                  <BrandingUploader
+                    field={'LoginBackgroundURL'}
+                    label={t('登录 / 注册页背景图')}
+                    placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                    extraText={t('未登录时登录与注册页的背景，清空则恢复默认')}
+                    value={inputs.LoginBackgroundURL}
+                    onChange={handleFieldChange('LoginBackgroundURL')}
+                    previewHeight={96}
+                  />
+                </Col>
+                <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                  <BrandingUploader
+                    field={'PricingBackgroundURL'}
+                    label={t('模型定价页背景图')}
+                    placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                    extraText={t('模型定价页的背景，清空则恢复默认')}
+                    value={inputs.PricingBackgroundURL}
+                    onChange={handleFieldChange('PricingBackgroundURL')}
+                    previewHeight={96}
+                  />
+                </Col>
+                <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                  <BrandingUploader
+                    field={'HomeShowcaseBackgroundURL'}
+                    label={t('首页展示背景图')}
+                    placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                    extraText={t('首页展示区的背景，清空则恢复默认')}
+                    value={inputs.HomeShowcaseBackgroundURL}
+                    onChange={handleFieldChange('HomeShowcaseBackgroundURL')}
+                    previewHeight={96}
+                  />
+                </Col>
+                <Col xs={24} sm={24} md={12} lg={12} xl={12}>
+                  <BrandingUploader
+                    field={'CoverBackgroundURL'}
+                    label={t('卡片封面背景图')}
+                    placeholder={t('上传图片，或填写 https://... / /xxx.png')}
+                    extraText={t(
+                      '充值卡、邀请卡、个人信息卡片的封面，清空则恢复默认',
+                    )}
+                    value={inputs.CoverBackgroundURL}
+                    onChange={handleFieldChange('CoverBackgroundURL')}
+                    previewHeight={96}
+                  />
+                </Col>
+              </Row>
+              <Row style={{ marginTop: 16 }}>
+                <Button size='default' onClick={onSubmit} loading={loading}>
+                  {t('保存个性化设置')}
+                </Button>
+              </Row>
+            </Form.Section>
+          </Card>
+
+          <Card style={{ marginTop: '10px' }}>
+            <Form.Section text={t('通用设置')}>
+              <Row gutter={16}>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Input
+                    field={'TopUpLink'}
+                    label={t('充值链接')}
+                    initValue={''}
+                    placeholder={t('例如发卡网站的购买链接')}
+                    onChange={handleFieldChange('TopUpLink')}
+                    showClear
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Input
+                    field={'general_setting.docs_link'}
+                    label={t('文档地址')}
+                    initValue={''}
+                    placeholder={t('例如 https://docs.newapi.pro')}
+                    onChange={handleFieldChange('general_setting.docs_link')}
+                    showClear
+                  />
+                </Col>
+                {/* 单位美元额度已合入汇率组合控件（TOKENS 模式下编辑），不再单独展示 */}
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Input
+                    field={'RetryTimes'}
+                    label={t('失败重试次数')}
+                    initValue={''}
+                    placeholder={t('失败重试次数')}
+                    onChange={handleFieldChange('RetryTimes')}
+                    showClear
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Input
+                    field={'ChannelRetryTimes'}
+                    label={t('同渠道重试次数')}
+                    initValue={''}
+                    placeholder={t('同渠道重试次数')}
+                    onChange={handleFieldChange('ChannelRetryTimes')}
+                    extraText={t(
+                      '在降低优先级换渠道之前，同一渠道原地重试的次数。多 key 渠道每次重试会换一个 key',
+                    )}
+                    showClear
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Input
+                    field={'ChannelRetrySlowFailSeconds'}
+                    label={t('慢失败阈值（秒）')}
+                    initValue={''}
+                    placeholder={t('慢失败阈值（秒）')}
+                    onChange={handleFieldChange('ChannelRetrySlowFailSeconds')}
+                    extraText={t(
+                      '单次尝试耗时超过该值且失败时记为慢失败，0 表示不启用',
+                    )}
+                    showClear
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Input
+                    field={'ChannelRetrySlowFailCount'}
+                    label={t('慢失败连续次数')}
+                    initValue={''}
+                    placeholder={t('慢失败连续次数')}
+                    onChange={handleFieldChange('ChannelRetrySlowFailCount')}
+                    extraText={t(
+                      '连续出现该次数的慢失败后，立即放弃同渠道重试并换渠道，0 表示不启用',
+                    )}
+                    showClear
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Select
+                    field='general_setting.quota_display_type'
+                    label={t('额度展示类型')}
+                    extraText={quotaDisplayTypeDesc}
+                    onChange={handleFieldChange(
+                      'general_setting.quota_display_type',
+                    )}
+                  >
+                    <Form.Select.Option value='USD'>USD ($)</Form.Select.Option>
+                    <Form.Select.Option value='CNY'>CNY (¥)</Form.Select.Option>
+                    {showTokensOption && (
+                      <Form.Select.Option value='TOKENS'>
+                        Tokens
+                      </Form.Select.Option>
+                    )}
+                    <Form.Select.Option value='CUSTOM'>
+                      {t('自定义货币')}
+                    </Form.Select.Option>
+                  </Form.Select>
+                </Col>
+                {quotaDisplayType !== 'USD' && (
+                  <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                    <Form.Slot label={rateLabel}>
+                      <Input
+                        prefix='1 USD = '
+                        suffix={rateSuffix}
+                        value={combinedRate}
+                        onChange={onCombinedRateChange}
+                      />
+                      <Text
+                        type='tertiary'
+                        size='small'
+                        style={{ marginTop: 4, display: 'block' }}
+                      >
+                        {rateExtraText}
+                      </Text>
+                    </Form.Slot>
+                  </Col>
+                )}
+                <Col
+                  xs={24}
+                  sm={12}
+                  md={8}
+                  lg={8}
+                  xl={8}
+                  style={
+                    quotaDisplayType !== 'CUSTOM'
+                      ? { display: 'none' }
+                      : undefined
+                  }
+                >
+                  <Form.Input
+                    field='general_setting.custom_currency_symbol'
+                    label={t('自定义货币符号')}
+                    extraText={t(
+                      '自定义货币符号将显示在所有额度数值前，例如 €1.50',
+                    )}
+                    placeholder={t('例如 €, £, Rp, ₩, ₹...')}
+                    onChange={handleFieldChange(
+                      'general_setting.custom_currency_symbol',
+                    )}
+                    showClear
+                  />
+                </Col>
+                <Col span={24}>
+                  <Text type='tertiary' size='small'>
+                    {t('预览效果')}：{previewText}
+                  </Text>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Switch
+                    field={'DisplayTokenStatEnabled'}
+                    label={t('额度查询接口返回令牌额度而非用户额度')}
+                    size='default'
+                    checkedText='｜'
+                    uncheckedText='〇'
+                    onChange={handleFieldChange('DisplayTokenStatEnabled')}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Switch
+                    field={'DefaultCollapseSidebar'}
+                    label={t('默认折叠侧边栏')}
+                    size='default'
+                    checkedText='｜'
+                    uncheckedText='〇'
+                    onChange={handleFieldChange('DefaultCollapseSidebar')}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Switch
+                    field={'DemoSiteEnabled'}
+                    label={t('演示站点模式')}
+                    size='default'
+                    checkedText='｜'
+                    uncheckedText='〇'
+                    onChange={handleFieldChange('DemoSiteEnabled')}
+                  />
+                </Col>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.Switch
+                    field={'SelfUseModeEnabled'}
+                    label={t('自用模式')}
+                    extraText={t('开启后不限制：必须设置模型倍率')}
+                    size='default'
+                    checkedText='｜'
+                    uncheckedText='〇'
+                    onChange={handleFieldChange('SelfUseModeEnabled')}
+                  />
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                  <Form.InputNumber
+                    label={t('用户最大令牌数量')}
+                    field={'token_setting.max_user_tokens'}
+                    step={1}
+                    min={1}
+                    extraText={t(
+                      '每个用户最多可创建的令牌数量，默认 1000，设置过大可能会影响性能',
+                    )}
+                    placeholder={'1000'}
+                    onChange={handleFieldChange(
+                      'token_setting.max_user_tokens',
+                    )}
+                  />
+                </Col>
+              </Row>
+              <Row style={{ marginTop: 16 }}>
+                <Button size='default' onClick={onSubmit}>
+                  {t('保存通用设置')}
+                </Button>
+              </Row>
+            </Form.Section>
+          </Card>
         </Form>
       </Spin>
 
