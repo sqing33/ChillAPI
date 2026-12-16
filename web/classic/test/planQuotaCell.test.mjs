@@ -41,9 +41,10 @@ const usageStubSource = `
 
 const keysUsageStubSource = `
   // Read at call time so each test can reseed the global before rendering.
-  export const useChannelKeysPlanQuota = () => ({
-    state: globalThis.__keysPlanQuotaTestState,
-  });
+  export const useChannelKeysPlanQuota = (args) => {
+    globalThis.__keysPlanQuotaHookArgs = args || null;
+    return { state: globalThis.__keysPlanQuotaTestState };
+  };
 `;
 
 const registryStubSource = `
@@ -99,6 +100,7 @@ const { outputFiles } = await build({
               contents: `
             export const useState = (initial) => [initial, () => {}];
             export const useEffect = () => {};
+            export const useMemo = (factory) => factory();
             const React = {
               createElement: (type, props, ...children) => ({
                 type,
@@ -397,6 +399,87 @@ test('multi-key channel without queryable keys shows unbound tag', () => {
   assert.ok(
     dashLines.length > 0,
     'unbound multi-key channel renders a dash placeholder',
+  );
+});
+
+test('multi-key channel excludes disabled keys from query and aggregate', () => {
+  const multiRecord = {
+    id: 6,
+    channel_info: {
+      is_multi_key: true,
+      multi_key_size: 3,
+      multi_key_status_list: { 1: 2 },
+    },
+  };
+  globalThis.__keysPlanQuotaTestState = {
+    status: 'ok',
+    loading: false,
+    data: {
+      channel_id: 6,
+      is_multi_key: true,
+      keys: [
+        {
+          key_index: 0,
+          status: 'ok',
+          items: [{ name: 'five_hour', used: 10, remaining: 90, unit: 'usd' }],
+        },
+        {
+          key_index: 1,
+          status: 'ok',
+          items: [{ name: 'five_hour', used: 100, remaining: 0, unit: 'usd' }],
+        },
+        {
+          key_index: 2,
+          status: 'ok',
+          items: [{ name: 'five_hour', used: 30, remaining: 70, unit: 'usd' }],
+        },
+      ],
+    },
+    error: null,
+  };
+  const flat = toTree(
+    PlanQuotaCell({ t, record: multiRecord, visible: true }),
+  ).replace(/\n/g, '');
+  assert.deepEqual(
+    globalThis.__keysPlanQuotaHookArgs.keyIndexes,
+    [0, 2],
+    'query requests only the enabled key indexes',
+  );
+  assert.ok(
+    flat.includes('20%'),
+    'disabled key usage is excluded from the aggregate (40 / 200)',
+  );
+  assert.ok(
+    !flat.includes('Used: 100'),
+    'disabled key amount is absent from the tooltip',
+  );
+
+  globalThis.__keysPlanQuotaTestState = {
+    status: 'idle',
+    loading: false,
+    data: null,
+    error: null,
+  };
+  const allDisabledRecord = {
+    id: 7,
+    channel_info: {
+      is_multi_key: true,
+      multi_key_size: 1,
+      multi_key_status_list: { 0: 2 },
+    },
+  };
+  const disabledFlat = toTree(
+    PlanQuotaCell({ t, record: allDisabledRecord, visible: true }),
+  );
+  assert.deepEqual(globalThis.__keysPlanQuotaHookArgs.keyIndexes, []);
+  assert.equal(
+    globalThis.__keysPlanQuotaHookArgs.enabled,
+    false,
+    'no query is issued when every key is disabled',
+  );
+  assert.ok(
+    disabledFlat.split('\n').some((line) => line.trim() === '-'),
+    'all-disabled channel renders the dash placeholder',
   );
 });
 

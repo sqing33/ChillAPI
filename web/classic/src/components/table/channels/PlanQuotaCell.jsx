@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Progress, Spin, Tag, Tooltip, Typography } from '@douyinfe/semi-ui';
 import { useChannelPlanQuota } from '../../../hooks/channels/useChannelPlanQuota';
 import { useChannelKeysPlanQuota } from '../../../hooks/channels/useChannelKeysPlanQuota';
@@ -29,6 +29,7 @@ import {
   aggregateKeyWindows,
   aggregateTooltipKeyLines,
   clampPercent,
+  enabledMultiKeyKeyIndexes,
   formatAmount,
   formatPercent,
   formatResetShort,
@@ -162,14 +163,27 @@ const AggregateAmountLine = ({ t, item }) => {
 // whose preset is not queryable shows the same unbound tag as the
 // single-key cell and never retries.
 const MultiKeyPlanQuotaCell = ({ t, record }) => {
+  // Exclude disabled keys from both the query and the aggregate: a disabled
+  // key is no longer used for traffic, so counting its historical usage would
+  // overstate the channel's remaining plan quota.
+  const keyIndexes = useMemo(
+    () => enabledMultiKeyKeyIndexes(record?.channel_info),
+    [record?.channel_info],
+  );
   const { state } = useChannelKeysPlanQuota({
     channelId: record?.id,
-    keyIndexes: null,
-    enabled: true,
+    keyIndexes,
+    enabled: keyIndexes === null || keyIndexes.length > 0,
   });
 
   const usage = state.data;
-  const perKeyResults = Array.isArray(usage?.keys) ? usage.keys : [];
+  const allowedKeyIndexes = Array.isArray(keyIndexes)
+    ? new Set(keyIndexes)
+    : null;
+  const perKeyResults = (Array.isArray(usage?.keys) ? usage.keys : []).filter(
+    (key) =>
+      !allowedKeyIndexes || allowedKeyIndexes.has(Number(key?.key_index)),
+  );
   const anyOk = perKeyResults.some((key) => key?.status === 'ok');
 
   // Report the aggregated remaining metric so the table can sort by plan
@@ -180,7 +194,7 @@ const MultiKeyPlanQuotaCell = ({ t, record }) => {
       record?.id,
       planQuotaSortValueFromWindows(aggregateKeyWindows(perKeyResults)),
     );
-  }, [state.status, record?.id, anyOk, usage]);
+  }, [state.status, record?.id, anyOk, usage, keyIndexes]);
 
   if (state.loading && !state.data) {
     return <Spin size='small' />;

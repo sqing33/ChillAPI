@@ -76,7 +76,9 @@ const stateFromPayload = (payload, fetchedAt) => {
 // ChannelKeysQuotaUsage payload, `state.error` on failure.
 export const useChannelKeysPlanQuota = ({ channelId, keyIndexes, enabled }) => {
   const keyIndexesKey = Array.isArray(keyIndexes)
-    ? keyIndexes.join(',')
+    ? keyIndexes.length === 0
+      ? '__none__'
+      : keyIndexes.join(',')
     : keyIndexes || '';
   const [state, setState] = useState(() => {
     const cached = responseCache.get(cacheKeyFor(channelId, keyIndexesKey));

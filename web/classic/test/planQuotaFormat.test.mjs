@@ -28,6 +28,7 @@ import {
   aggregateKeyWindows,
   aggregateTooltipKeyLines,
   clampPercent,
+  enabledMultiKeyKeyIndexes,
   formatAmount,
   formatResetShort,
   formatResetTime,
@@ -340,6 +341,60 @@ test('aggregateTooltipKeyLines lists per-key amounts and caps with a more line',
   const capped = aggregateTooltipKeyLines(many, 'five_hour', ti, 10);
   assert.equal(capped.length, 11);
   assert.ok(capped[10].includes('3'), '13-10=3 hidden keys are summarized');
+});
+
+test('enabledMultiKeyKeyIndexes excludes disabled keys only when needed', () => {
+  assert.equal(enabledMultiKeyKeyIndexes(null), null);
+  assert.equal(enabledMultiKeyKeyIndexes({ is_multi_key: false }), null);
+  assert.equal(
+    enabledMultiKeyKeyIndexes({ is_multi_key: true, multi_key_size: 3 }),
+    null,
+    'no disabled keys keeps the plain all-keys request',
+  );
+  assert.equal(
+    enabledMultiKeyKeyIndexes({
+      is_multi_key: true,
+      multi_key_size: 3,
+      multi_key_status_list: { 1: 1 },
+    }),
+    null,
+    'an explicitly enabled status is not treated as disabled',
+  );
+  assert.deepEqual(
+    enabledMultiKeyKeyIndexes({
+      is_multi_key: true,
+      multi_key_size: 3,
+      multi_key_status_list: { 1: 2 },
+    }),
+    [0, 2],
+  );
+  assert.deepEqual(
+    enabledMultiKeyKeyIndexes({
+      is_multi_key: true,
+      multi_key_size: 3,
+      multi_key_status_list: { 0: 2, 2: 3 },
+    }),
+    [1],
+    'both manually and auto disabled keys are excluded',
+  );
+  assert.deepEqual(
+    enabledMultiKeyKeyIndexes({
+      is_multi_key: true,
+      multi_key_size: 2,
+      multi_key_status_list: { 0: 2, 1: 2 },
+    }),
+    [],
+    'all keys disabled yields no enabled index',
+  );
+  assert.equal(
+    enabledMultiKeyKeyIndexes({
+      is_multi_key: true,
+      multi_key_size: 0,
+      multi_key_status_list: { 0: 2 },
+    }),
+    null,
+    'unknown key count falls back to the plain request',
+  );
 });
 
 test('aggregateTooltipKeyLines returns empty when no ok key has the window', () => {

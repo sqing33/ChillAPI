@@ -168,6 +168,33 @@ export const windowTooltipLines = (item, t) => {
 // (useChannelKeysPlanQuota). Mirrors the backend's 30s per-key TTL.
 export const KEYS_PLAN_QUOTA_TTL_MS = 30000;
 
+// Returns the key indexes that are still enabled for a multi-key channel, or
+// null when the scan should keep requesting every key. The backend only keeps
+// non-enabled keys in multi_key_status_list (enabling a key deletes its entry),
+// so any listed key whose status is not 1 is disabled. When nothing is disabled
+// we return null to preserve the plain all-keys request; when every key is
+// disabled we return an empty array so the caller skips the query entirely.
+export const enabledMultiKeyKeyIndexes = (channelInfo) => {
+  if (!channelInfo?.is_multi_key) return null;
+  const keySize = Number(channelInfo.multi_key_size);
+  if (!Number.isInteger(keySize) || keySize <= 0) return null;
+  const statusList = channelInfo.multi_key_status_list || {};
+  const disabled = new Set();
+  for (const [rawIndex, status] of Object.entries(statusList)) {
+    if (Number(status) === 1) continue;
+    const index = Number(rawIndex);
+    if (Number.isInteger(index) && index >= 0 && index < keySize) {
+      disabled.add(index);
+    }
+  }
+  if (disabled.size === 0) return null;
+  const indexes = [];
+  for (let index = 0; index < keySize; index += 1) {
+    if (!disabled.has(index)) indexes.push(index);
+  }
+  return indexes;
+};
+
 // Statuses that mean "this key produced no window data": they carry no items
 // and must not contribute to any aggregate.
 const KEY_STATUS_NO_DATA = new Set(['ok', 'needs_configuration']);
