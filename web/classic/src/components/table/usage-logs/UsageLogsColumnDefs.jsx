@@ -282,8 +282,48 @@ function renderOutputSpeed(record, t) {
     return <></>;
   }
 
+  return <span className='tabular-nums'>{formatThroughput(tps)}</span>;
+}
+
+// 缓存命中率：按上游用量语义选择分母，与渠道亲和性统计的
+// cached_over_prompt / cached_over_prompt_plus_cached 口径保持一致。
+// OpenAI 语义的 prompt_tokens 已包含缓存读；Claude 语义的 prompt_tokens
+// 不含缓存读与缓存写，因此分母要加上缓存读。
+function renderCacheHitRate(record, t) {
+  if (
+    !(
+      record.type === 0 ||
+      record.type === 2 ||
+      record.type === 5 ||
+      record.type === 6
+    )
+  ) {
+    return <></>;
+  }
+  const other = getLogOther(record.other) || {};
+  const promptTokens = toTokenNumber(record.prompt_tokens);
+  if (promptTokens <= 0) {
+    return <></>;
+  }
+  const cacheReadTokens = toTokenNumber(other.cache_tokens);
+  const isClaudeUsage =
+    other.claude === true || other.usage_semantic === 'anthropic';
+  const inputTokens = isClaudeUsage
+    ? promptTokens + cacheReadTokens
+    : promptTokens;
+  if (!(inputTokens > 0)) {
+    return <></>;
+  }
+  const hitRate = (cacheReadTokens / inputTokens) * 100;
+  if (!Number.isFinite(hitRate)) {
+    return <></>;
+  }
+  const percentText = `${Number(hitRate.toFixed(1))}%`;
+  const tooltipText = `${t('缓存命中率')}：${t('缓存读')} ${formatTokenCount(cacheReadTokens)} / ${t('输入')} ${formatTokenCount(inputTokens)}`;
   return (
-    <span className='tabular-nums'>{formatThroughput(tps)}</span>
+    <Tooltip content={tooltipText}>
+      <span className='tabular-nums'>{percentText}</span>
+    </Tooltip>
   );
 }
 
@@ -862,6 +902,12 @@ export const getLogsColumns = ({
           <></>
         );
       },
+    },
+    {
+      key: COLUMN_KEYS.CACHE_HIT_RATE,
+      title: t('缓存命中率'),
+      dataIndex: 'prompt_tokens',
+      render: (text, record, index) => renderCacheHitRate(record, t),
     },
     {
       key: COLUMN_KEYS.OUTPUT_SPEED,
