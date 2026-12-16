@@ -13,10 +13,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/common/concurrency"
 	"github.com/QuantumNous/new-api/constant"
+	taskdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -312,4 +314,50 @@ func TestTrackChannelConcurrencyCarriesDimensions(t *testing.T) {
 
 	// 清理：释放函数已注册到 context，这里直接调用避免槽位残留
 	ReleaseChannelConcurrency(c)
+}
+
+// TestDistributeReleasesChannelConcurrencyAfterHandler 锁定释放生命周期：
+// 释放必须发生在下游 handler 执行结束之后，且覆盖所有经 Distribute 的路由
+// （不再由个别 controller 各自 defer，避免新增路径漏释放）。
+func TestDistributeReleasesChannelConcurrencyAfterHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, i18n.Init())
+	setupOriginTaskDB(t)
+	channel := insertOriginTaskChannel(t, common.ChannelStatusEnabled)
+	server := miniredis.RunT(t)
+
+	previousRDB, previousEnabled := common.RDB, common.RedisEnabled
+	common.RDB = redis.NewClient(&redis.Options{Addr: server.Addr()})
+	common.RedisEnabled = true
+	t.Cleanup(func() {
+		common.RDB, common.RedisEnabled = previousRDB, previousEnabled
+	})
+
+	router := gin.New()
+	router.POST("/vendor/jobs", func(c *gin.Context) {
+		common.SetContextKey(c, constant.ContextKeyUserId, 8)
+		common.SetContextKey(c, constant.ContextKeyTokenId, 9)
+		c.Set("resolved_task_model", "resolved-model")
+		service.GetChannelConstraints(c).AddPin(taskdto.ChannelPin{
+			ChannelId: channel.Id,
+			Source:    taskdto.PinSourceOriginTask,
+			Rank:      taskdto.PinRankOriginTask,
+			RetryMode: taskdto.PinRetrySameChannel,
+		})
+	}, Distribute(), func(c *gin.Context) {
+		counts := concurrency.BatchCount(concurrency.DimensionChannel, []int{channel.Id})
+		assert.Equal(t, 1, counts[channel.Id], "handler in progress must still be counted")
+		c.Status(http.StatusOK)
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "/vendor/jobs", strings.NewReader(`{}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	channelCounts := concurrency.BatchCount(concurrency.DimensionChannel, []int{channel.Id})
+	assert.Equal(t, 0, channelCounts[channel.Id], "channel slot must be released after handler chain ends")
+	tokenCounts := concurrency.BatchCount(concurrency.DimensionToken, []int{9})
+	assert.Equal(t, 0, tokenCounts[9], "token slot must be released after handler chain ends")
 }

@@ -32,7 +32,7 @@ type ModelRequest struct {
 	Group string `json:"group,omitempty"`
 }
 
-// concurrencyReleaseKey 暂存并发计数的释放函数，由 controller.Relay 取出调用。
+// concurrencyReleaseKey 暂存并发计数的释放函数，由 Distribute 在整条下游处理链结束后调用。
 const concurrencyReleaseKey = "channel_concurrency_release"
 
 func Distribute() func(c *gin.Context) {
@@ -139,6 +139,11 @@ func Distribute() func(c *gin.Context) {
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		SetupContextForSelectedChannel(c, channel, modelRequest.Model)
 		trackChannelConcurrency(c, modelRequest.Model)
+		// Release must run after the whole downstream handler chain finishes (including
+		// streaming), not when trackChannelConcurrency returns. c.Next() is synchronous
+		// and returns only after the final handler completes, so every Distribute route
+		// (Relay/RelayMidjourney/RelayTask/RelayTaskFetch/plugin protocol) is covered.
+		defer ReleaseChannelConcurrency(c)
 		c.Next()
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
 			service.RecordChannelAffinity(c, channel.Id)
@@ -171,7 +176,7 @@ func noAvailableChannelMessage(c *gin.Context, group, modelName string) string {
 // trackChannelConcurrency records this request as in-flight for its channel,
 // user and token so the admin lists can show live concurrency. It is
 // stats-only: it never rejects or delays the request, and it registers the
-// matching release for when the downstream handler chain finishes.
+// matching release for Distribute to defer until the handler chain finishes.
 func trackChannelConcurrency(c *gin.Context, modelName string) {
 	if !common.RedisEnabled {
 		return
@@ -186,7 +191,8 @@ func trackChannelConcurrency(c *gin.Context, modelName string) {
 	}
 	requestID := concurrency.NewRequestID()
 	concurrency.Track(c.Request.Context(), dims, requestID)
-	// 释放必须挂到请求真正结束处，不能在这里 defer；改由 controller.Relay 负责。
+	// 释放必须挂到请求真正结束处，不能在这个辅助函数里 defer（它返回时
+	// 下游还没执行）；Distribute 会在 c.Next() 返回后调用 ReleaseChannelConcurrency。
 	setConcurrencyRelease(c, concurrency.Release(dims, requestID))
 }
 
@@ -196,7 +202,7 @@ func setConcurrencyRelease(c *gin.Context, release func()) {
 	c.Set(concurrencyReleaseKey, release)
 }
 
-// ReleaseChannelConcurrency 释放本请求占用的并发槽位。由 relay 控制器在
+// ReleaseChannelConcurrency 释放本请求占用的并发槽位。由 Distribute 在
 // 请求处理完成（含流式输出结束）后调用；释放函数本身幂等，重复调用安全。
 func ReleaseChannelConcurrency(c *gin.Context) {
 	value, ok := c.Get(concurrencyReleaseKey)
