@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -796,11 +797,29 @@ func streamLogs(tx *gorm.DB, order string, fn func(*Log) error) error {
 }
 
 type Stat struct {
-	Quota            int `json:"quota"`
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	Rpm              int `json:"rpm"`
-	Tpm              int `json:"tpm"`
+	Quota            int     `json:"quota"`
+	PromptTokens     int     `json:"prompt_tokens"`
+	CompletionTokens int     `json:"completion_tokens"`
+	CacheTokens      int     `json:"cache_tokens"`
+	CacheHitRate     float64 `json:"cache_hit_rate"`
+	Rpm              int     `json:"rpm"`
+	Tpm              int     `json:"tpm"`
+}
+
+// logCacheHitSelect 按日志库方言拼出缓存命中率聚合列：cache_tokens 是缓存读总量，
+// claude_cache_tokens 只统计 Claude 语义的行——那些行的 prompt_tokens 不含缓存读，
+// 命中率分母要补上它（与日志表格「缓存命中率」列的口径一致）。
+func logCacheHitSelect() string {
+	switch common.LogDatabaseType() {
+	case common.DatabaseTypeMySQL:
+		return "COALESCE(SUM(CAST(JSON_EXTRACT(other, '$.cache_tokens') AS SIGNED)), 0) AS cache_tokens, COALESCE(SUM(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(other, '$.usage_semantic')) = 'anthropic' OR JSON_UNQUOTE(JSON_EXTRACT(other, '$.claude')) = 'true' THEN CAST(JSON_EXTRACT(other, '$.cache_tokens') AS SIGNED) ELSE 0 END), 0) AS claude_cache_tokens"
+	case common.DatabaseTypePostgreSQL:
+		return "COALESCE(SUM(COALESCE((NULLIF(other, '')::jsonb->>'cache_tokens')::bigint, 0)), 0) AS cache_tokens, COALESCE(SUM(CASE WHEN (NULLIF(other, '')::jsonb->>'usage_semantic') = 'anthropic' OR (NULLIF(other, '')::jsonb->>'claude') = 'true' THEN COALESCE((NULLIF(other, '')::jsonb->>'cache_tokens')::bigint, 0) ELSE 0 END), 0) AS claude_cache_tokens"
+	case common.DatabaseTypeSQLite:
+		return "COALESCE(SUM(CAST(json_extract(other, '$.cache_tokens') AS INTEGER)), 0) AS cache_tokens, COALESCE(SUM(CASE WHEN json_extract(other, '$.usage_semantic') = 'anthropic' OR json_extract(other, '$.claude') = 1 THEN CAST(json_extract(other, '$.cache_tokens') AS INTEGER) ELSE 0 END), 0) AS claude_cache_tokens"
+	default:
+		return ""
+	}
 }
 
 func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, modelNames []string, excludeModelNames []string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
@@ -849,6 +868,29 @@ func sumUsedQuota(logs *gorm.DB, startTimestamp, endTimestamp int64, modelName s
 	}
 	stat.Rpm = rateStat.Rpm
 	stat.Tpm = rateStat.Tpm
+
+	if cacheSelect := logCacheHitSelect(); cacheSelect != "" {
+		cacheQuery := logs.Select(cacheSelect)
+		if startTimestamp != 0 {
+			cacheQuery = cacheQuery.Where("created_at >= ?", startTimestamp)
+		}
+		if endTimestamp != 0 {
+			cacheQuery = cacheQuery.Where("created_at <= ?", endTimestamp)
+		}
+		var cacheStat struct {
+			CacheTokens       int64
+			ClaudeCacheTokens int64
+		}
+		if err := cacheQuery.Scan(&cacheStat).Error; err != nil {
+			common.SysError(common.LogText("failed to query log cache hit stat: %s", err.Error()))
+		} else {
+			stat.CacheTokens = int(cacheStat.CacheTokens)
+			denominator := float64(stat.PromptTokens) + float64(cacheStat.ClaudeCacheTokens)
+			if denominator > 0 {
+				stat.CacheHitRate = math.Round(float64(cacheStat.CacheTokens)/denominator*1000) / 10
+			}
+		}
+	}
 
 	return stat, nil
 }

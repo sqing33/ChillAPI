@@ -312,6 +312,8 @@ func GetLogsStat(c *gin.Context) {
 			"quota":             stat.Quota,
 			"prompt_tokens":     stat.PromptTokens,
 			"completion_tokens": stat.CompletionTokens,
+			"cache_tokens":      stat.CacheTokens,
+			"cache_hit_rate":    stat.CacheHitRate,
 			"rpm":               stat.Rpm,
 			"tpm":               stat.Tpm,
 		},

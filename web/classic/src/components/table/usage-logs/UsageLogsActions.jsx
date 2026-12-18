@@ -71,6 +71,9 @@ const LogsActions = ({ stat, loadingStat, showStat, t, onExport }) => {
             className='!rounded-lg'
           >
             {t('Token 消耗')}: {renderNumber(stat.prompt_tokens)} / {renderNumber(stat.completion_tokens)}
+            {stat.cache_hit_rate != null && (
+              <> / {t('缓存命中率')} {Number(stat.cache_hit_rate).toFixed(1)}%</>
+            )}
           </Tag>
           <Tag
             color='pink'
