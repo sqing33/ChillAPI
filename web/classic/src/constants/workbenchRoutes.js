@@ -11,6 +11,7 @@ export const WORKBENCH_PATHS = new Set([
   '/user',
   '/setting',
   '/personal',
+  '/security',
   '/topup',
   '/log',
   '/midjourney',
