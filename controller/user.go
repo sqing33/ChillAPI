@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -668,6 +669,75 @@ func GetUserModels(c *gin.Context) {
 		"message": "",
 		"data":    service.GetGroupsEnabledModels(groupsToQuery),
 	})
+}
+
+// GetUserImageModels lists the image models this deployment can actually serve
+// to the caller: models enabled in the user's usable groups whose platform
+// capability resolves to image generation, either through the shared model-name
+// table or through the endpoint types derived from the serving channels. The
+// administrator's 清荫 image model settings contribute modes and the per-request
+// ceiling, so the playground agent can bound its tool calls from one response
+// instead of guessing or hardcoding a model list.
+func GetUserImageModels(c *gin.Context) {
+	user, err := model.GetUserCache(c.GetInt("id"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+
+	groups := service.GetUserUsableGroups(user.Group)
+	groupNames := make([]string, 0, len(groups))
+	for group := range groups {
+		groupNames = append(groupNames, group)
+	}
+	available := service.GetGroupsEnabledModels(groupNames)
+
+	// Price data carries the endpoint types inferred from the channels that
+	// actually serve each model; entries outside the usable groups are skipped.
+	pricedEndpoints := make(map[string][]constant.EndpointType, len(available))
+	for _, item := range model.GetPricing() {
+		if !slices.Contains(item.EnableGroup, "all") {
+			usable := false
+			for _, group := range item.EnableGroup {
+				if _, ok := groups[group]; ok {
+					usable = true
+					break
+				}
+			}
+			if !usable {
+				continue
+			}
+		}
+		pricedEndpoints[item.ModelName] = item.SupportedEndpointTypes
+	}
+
+	configured := make(map[string]setting.ImageModelSetting, len(setting.ImageModelSettings))
+	for _, modelSetting := range setting.ImageModelSettings {
+		configured[modelSetting.Model] = modelSetting
+	}
+
+	items := make([]gin.H, 0, len(available))
+	for _, name := range available {
+		modelSetting, isConfigured := configured[name]
+		hasModes := isConfigured && len(modelSetting.Modes) > 0
+		supportsImageEndpoint := slices.Contains(pricedEndpoints[name], constant.EndpointTypeImageGeneration)
+		if !hasModes && !supportsImageEndpoint && !common.IsImageGenerationModel(name) {
+			continue
+		}
+		entry := gin.H{"model": name}
+		if hasModes {
+			entry["modes"] = modelSetting.Modes
+		}
+		if isConfigured && modelSetting.MaxN > 0 {
+			entry["max_n"] = modelSetting.MaxN
+		}
+		if isConfigured && modelSetting.SingleEndpoint {
+			entry["single_endpoint"] = true
+		}
+		items = append(items, entry)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": items})
 }
 
 func UpdateUser(c *gin.Context) {

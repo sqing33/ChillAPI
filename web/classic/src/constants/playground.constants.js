@@ -78,6 +78,21 @@ export const API_ENDPOINTS = {
   CHAT_COMPLETIONS: '/pg/chat/completions',
   USER_MODELS: '/api/user/models',
   USER_GROUPS: '/api/user/self/groups',
+  IMAGE_GENERATIONS: '/pg/images/generations',
+  IMAGE_EDITS: '/pg/images/edits',
+};
+
+// ========== 代理（Agent）配置默认值 ==========
+export const AGENT_DEFAULT_CONFIG = {
+  model: '',
+  group: '',
+  imageModel: '',
+  ratio: '1:1',
+  resolution: 'standard',
+  count: 1,
+  maxSteps: 6,
+  requireConfirm: true,
+  sendImagesToText: false,
 };
 
 // ========== 配置默认值 ==========

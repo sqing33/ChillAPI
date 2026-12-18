@@ -17,10 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useContext, useEffect, useCallback, useRef } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Layout, Toast, Modal } from '@douyinfe/semi-ui';
+import { Layout, Modal, Tabs, Toast } from '@douyinfe/semi-ui';
 
 // Context
 import { UserContext } from '../../context/User';
@@ -58,8 +64,12 @@ import {
   OptimizedMessageActions,
 } from '../../components/playground/OptimizedComponents';
 import ChatArea from '../../components/playground/ChatArea';
+import AgentChatArea from '../../components/playground/AgentChatArea';
+import AgentSettingsPanel from '../../components/playground/AgentSettingsPanel';
 import FloatingButtons from '../../components/playground/FloatingButtons';
 import { PlaygroundProvider } from '../../contexts/PlaygroundContext';
+import { useAgentHarness } from '../../hooks/playground/useAgentHarness';
+import { useAgentStore } from '../../hooks/playground/useAgentStore';
 
 // 生成头像
 const generateAvatarDataUrl = (username) => {
@@ -83,6 +93,9 @@ const Playground = () => {
   const isMobile = useIsMobile();
   const styleState = { isMobile };
   const [searchParams] = useSearchParams();
+
+  // 顶部页签：agent（对话即生成）/ chat（原纯聊天）
+  const [mode, setMode] = useState('agent');
 
   const state = usePlaygroundState();
   const {
@@ -131,6 +144,44 @@ const Playground = () => {
 
   // 数据加载
   useDataLoader(userState, inputs, handleInputChange, setModels, setGroups);
+
+  // ========== 代理台（浏览器端 harness） ==========
+  const agentUserId = userState?.user?.id;
+  const agentStore = useAgentStore(agentUserId);
+  const agent = useAgentHarness({
+    userId: agentUserId,
+    config: agentStore.config,
+    messages: agentStore.messages,
+    setMessages: agentStore.setMessages,
+    saveMessages: agentStore.saveMessages,
+  });
+  // 切到纯聊天时先撤销待确认的工具调用，避免代理停在一个看不见的确认卡片上
+  const handleModeChange = useCallback((key) => {
+    if (key !== 'agent' && agentRef.current?.pendingConfirm) {
+      agentRef.current.cancelTool();
+    }
+    setMode(key);
+  }, []);
+
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
+  const { updateConfig: updateAgentConfig } = agentStore;
+  const { focusReference } = agent;
+  const handleAgentConfigChange = useCallback(
+    (patch) => updateAgentConfig(patch),
+    [updateAgentConfig],
+  );
+  // 「再改这张」把指定的图片作为下一条指令的参考图
+  const handleAgentEditImage = useCallback(
+    (imageId) => {
+      focusReference(imageId);
+      Toast.info({
+        content: t('已选中这张图，接着说你想怎么改'),
+        duration: 3,
+      });
+    },
+    [focusReference, t],
+  );
 
   // 消息编辑
   const {
@@ -473,53 +524,96 @@ const Playground = () => {
             `}
               width={isMobile ? '100%' : 320}
             >
-              <OptimizedSettingsPanel
-                inputs={inputs}
-                parameterEnabled={parameterEnabled}
-                models={models}
-                groups={groups}
-                styleState={styleState}
-                showSettings={showSettings}
-                showDebugPanel={showDebugPanel}
-                customRequestMode={customRequestMode}
-                customRequestBody={customRequestBody}
-                onInputChange={handleInputChange}
-                onParameterToggle={handleParameterToggle}
-                onCloseSettings={() => setShowSettings(false)}
-                onConfigImport={handleConfigImport}
-                onConfigReset={handleConfigReset}
-                onCustomRequestModeChange={setCustomRequestMode}
-                onCustomRequestBodyChange={setCustomRequestBody}
-                previewPayload={previewPayload}
-                messages={message}
-              />
+              {mode === 'agent' ? (
+                <AgentSettingsPanel
+                  config={agentStore.config}
+                  groups={groups}
+                  models={models}
+                  onChange={handleAgentConfigChange}
+                  refreshKey={agentStore.messages.length}
+                  styleState={styleState}
+                  userId={agentUserId}
+                />
+              ) : (
+                <OptimizedSettingsPanel
+                  inputs={inputs}
+                  parameterEnabled={parameterEnabled}
+                  models={models}
+                  groups={groups}
+                  styleState={styleState}
+                  showSettings={showSettings}
+                  showDebugPanel={showDebugPanel}
+                  customRequestMode={customRequestMode}
+                  customRequestBody={customRequestBody}
+                  onInputChange={handleInputChange}
+                  onParameterToggle={handleParameterToggle}
+                  onCloseSettings={() => setShowSettings(false)}
+                  onConfigImport={handleConfigImport}
+                  onConfigReset={handleConfigReset}
+                  onCustomRequestModeChange={setCustomRequestMode}
+                  onCustomRequestBodyChange={setCustomRequestBody}
+                  previewPayload={previewPayload}
+                  messages={message}
+                />
+              )}
             </Layout.Sider>
           )}
 
           <Layout.Content className='relative flex-1 overflow-hidden'>
             <div className='overflow-hidden flex flex-col lg:flex-row h-[calc(100vh-66px)] mt-[60px]'>
-              <div className='flex-1 flex flex-col'>
-                <ChatArea
-                  chatRef={chatRef}
-                  message={message}
-                  inputs={inputs}
-                  styleState={styleState}
-                  showDebugPanel={showDebugPanel}
-                  roleInfo={roleInfo}
-                  onMessageSend={onMessageSend}
-                  onMessageCopy={messageActions.handleMessageCopy}
-                  onMessageReset={messageActions.handleMessageReset}
-                  onMessageDelete={messageActions.handleMessageDelete}
-                  onStopGenerator={onStopGenerator}
-                  onClearMessages={handleClearMessages}
-                  onToggleDebugPanel={() => setShowDebugPanel(!showDebugPanel)}
-                  renderCustomChatContent={renderCustomChatContent}
-                  renderChatBoxAction={renderChatBoxAction}
-                />
+              <div className='flex-1 flex flex-col min-h-0'>
+                <div className='px-4 pt-2'>
+                  <Tabs
+                    activeKey={mode}
+                    onChange={handleModeChange}
+                    type='button'
+                  >
+                    <Tabs.TabPane itemKey='agent' tab={t('代理')} />
+                    <Tabs.TabPane itemKey='chat' tab={t('纯聊天')} />
+                  </Tabs>
+                </div>
+                {mode === 'agent' ? (
+                  <div className='min-h-0 flex-1 overflow-hidden'>
+                    <AgentChatArea
+                      isMobile={isMobile}
+                      messages={agentStore.messages}
+                      notice={agent.notice}
+                      onCancelTool={agent.cancelTool}
+                      onClear={agent.reset}
+                      onConfirmTool={agent.confirmTool}
+                      onEditImage={handleAgentEditImage}
+                      onSend={agent.runTurn}
+                      onStop={agent.stop}
+                      pendingConfirm={agent.pendingConfirm}
+                      roleInfo={roleInfo}
+                      running={agent.running}
+                    />
+                  </div>
+                ) : (
+                  <ChatArea
+                    chatRef={chatRef}
+                    message={message}
+                    inputs={inputs}
+                    styleState={styleState}
+                    showDebugPanel={showDebugPanel}
+                    roleInfo={roleInfo}
+                    onMessageSend={onMessageSend}
+                    onMessageCopy={messageActions.handleMessageCopy}
+                    onMessageReset={messageActions.handleMessageReset}
+                    onMessageDelete={messageActions.handleMessageDelete}
+                    onStopGenerator={onStopGenerator}
+                    onClearMessages={handleClearMessages}
+                    onToggleDebugPanel={() =>
+                      setShowDebugPanel(!showDebugPanel)
+                    }
+                    renderCustomChatContent={renderCustomChatContent}
+                    renderChatBoxAction={renderChatBoxAction}
+                  />
+                )}
               </div>
 
               {/* 调试面板 - 桌面端 */}
-              {showDebugPanel && !isMobile && (
+              {mode === 'chat' && showDebugPanel && !isMobile && (
                 <div className='w-96 flex-shrink-0 h-full'>
                   <OptimizedDebugPanel
                     debugData={debugData}
@@ -533,7 +627,7 @@ const Playground = () => {
             </div>
 
             {/* 调试面板 - 移动端覆盖层 */}
-            {showDebugPanel && isMobile && (
+            {mode === 'chat' && showDebugPanel && isMobile && (
               <div className='fixed top-0 left-0 right-0 bottom-0 z-[1000] bg-white overflow-auto shadow-lg'>
                 <OptimizedDebugPanel
                   debugData={debugData}
@@ -551,9 +645,11 @@ const Playground = () => {
             <FloatingButtons
               styleState={styleState}
               showSettings={showSettings}
-              showDebugPanel={showDebugPanel}
+              showDebugPanel={mode === 'chat' && showDebugPanel}
               onToggleSettings={() => setShowSettings(!showSettings)}
-              onToggleDebugPanel={() => setShowDebugPanel(!showDebugPanel)}
+              onToggleDebugPanel={() =>
+                mode === 'chat' && setShowDebugPanel(!showDebugPanel)
+              }
             />
           </Layout.Content>
         </Layout>
