@@ -721,21 +721,19 @@ const PersonalSetting = ({ securityOnly = false } = {}) => {
         <div className='w-full max-w-7xl mx-auto px-2'>
           {securityOnly ? (
             <>
-              <div className='px-2 mb-4 md:mb-6'>
-                <div className='flex items-center gap-2'>
+              <div className='mb-4'>
+                <h2 className='mb-1 flex items-center gap-2 text-2xl font-semibold text-gray-800'>
                   <ShieldCheck
-                    size={24}
+                    size={22}
                     className='text-[var(--semi-color-primary)]'
                   />
-                  <h1 className='text-2xl font-semibold'>
-                    {t('安全中心')}
-                  </h1>
-                </div>
-                <div className='mt-1 text-sm text-[var(--semi-color-text-2)]'>
+                  {t('安全中心')}
+                </h2>
+                <div className='text-sm text-gray-500'>
                   {t('管理登录认证、会话、访问令牌与账户安全')}
                 </div>
               </div>
-              <div className='px-2'>
+              <div>
                 <AccountManagement
                   t={t}
                   userState={userState}

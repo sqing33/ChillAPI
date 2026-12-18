@@ -311,7 +311,7 @@ const ScopedAccessTokensCard = () => {
   const atLimit = maxTokens > 0 && tokens.length >= maxTokens;
 
   return (
-    <Card style={{ marginTop: 0 }}>
+    <Card className='!rounded-2xl shadow-sm border-0 w-full'>
       <div className='flex flex-wrap items-center justify-between gap-2 mb-3'>
         <Typography.Title heading={6} className='!mb-0'>
           {t('作用域访问令牌')}

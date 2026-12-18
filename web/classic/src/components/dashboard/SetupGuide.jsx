@@ -35,6 +35,7 @@ import {
   ShieldCheck,
   Terminal,
   Timer,
+  X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -49,6 +50,8 @@ const { Text } = Typography;
 
 const SETUP_GUIDE_VISIBILITY_STORAGE_KEY =
   'dashboard_overview_setup_guide_expanded';
+const SETUP_GUIDE_DISMISSED_STORAGE_KEY =
+  'dashboard_overview_setup_guide_dismissed';
 
 const getSavedExpanded = () => {
   try {
@@ -69,6 +72,22 @@ const saveExpanded = (expanded) => {
     );
   } catch (e) {
     // localStorage 不可用时忽略
+  }
+};
+
+const getSavedDismissed = () => {
+  try {
+    return localStorage.getItem(SETUP_GUIDE_DISMISSED_STORAGE_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+};
+
+const saveDismissed = () => {
+  try {
+    localStorage.setItem(SETUP_GUIDE_DISMISSED_STORAGE_KEY, '1');
+  } catch (e) {
+    // localStorage 不可用时仅在本次会话隐藏
   }
 };
 
@@ -110,6 +129,7 @@ const SetupGuide = ({ userState, isAdminUser, apiInfoData, t }) => {
   const [manualExpanded, setManualExpanded] = useState(() =>
     getSavedExpanded(),
   );
+  const [dismissed, setDismissed] = useState(() => getSavedDismissed());
 
   const userId = userState?.user?.id;
 
@@ -273,6 +293,11 @@ const SetupGuide = ({ userState, isAdminUser, apiInfoData, t }) => {
     saveExpanded(next);
   }, [expanded]);
 
+  const handleDismiss = useCallback(() => {
+    saveDismissed();
+    setDismissed(true);
+  }, []);
+
   const handleCopyRequest = async () => {
     if (!preferredKey?.id || copying) return;
     setCopying(true);
@@ -298,6 +323,10 @@ const SetupGuide = ({ userState, isAdminUser, apiInfoData, t }) => {
       setCopying(false);
     }
   };
+
+  if (dismissed) {
+    return null;
+  }
 
   if (!expanded) {
     return (
@@ -361,6 +390,15 @@ const SetupGuide = ({ userState, isAdminUser, apiInfoData, t }) => {
                 <ChevronDown size={14} className='mr-1' />
                 {t('展开设置引导')}
               </Button>
+              <Button
+                size='small'
+                theme='borderless'
+                type='tertiary'
+                icon={<X size={14} />}
+                aria-label={t('关闭设置引导')}
+                title={t('关闭设置引导')}
+                onClick={handleDismiss}
+              />
             </div>
           </div>
         </Card>
@@ -393,6 +431,15 @@ const SetupGuide = ({ userState, isAdminUser, apiInfoData, t }) => {
                 <ChevronUp size={14} className='mr-1' />
                 {t('收起设置引导')}
               </Button>
+              <Button
+                size='small'
+                theme='borderless'
+                type='tertiary'
+                icon={<X size={14} />}
+                aria-label={t('关闭设置引导')}
+                title={t('关闭设置引导')}
+                onClick={handleDismiss}
+              />
               <Button
                 size='small'
                 theme='solid'

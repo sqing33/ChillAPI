@@ -64,7 +64,7 @@ const GrowthText = ({ value, t }) => {
   );
 };
 
-const ModelsSection = ({ data, period, t }) => {
+const ModelsSection = ({ data, period, t, periodSlot }) => {
   const history = data?.models_history || { points: [], models: [] };
   const models = data?.models || [];
 
@@ -180,6 +180,7 @@ const ModelsSection = ({ data, period, t }) => {
           </div>
         </div>
         <div className='flex items-center gap-4'>
+          {periodSlot}
           <div className='md:text-right'>
             <span className='font-mono text-xl font-semibold tabular-nums'>
               {formatTokens(totalTokens)}
