@@ -34,6 +34,7 @@ import {
   executeGenerateImage,
   normalizeToolCall,
 } from '../../helpers/agentTools';
+import { getFreshAccessToken } from '../../helpers';
 import { getAgentImage, putAgentImage } from '../../helpers/agentImageStore';
 import { parseSizeDimensions } from '../../helpers/imageSizes';
 
@@ -323,11 +324,15 @@ export const useAgentHarness = ({
             cfg.sendImagesToText ? contextImageUrls : [],
           );
 
+          const accessToken = await getFreshAccessToken();
           await new Promise((resolve, reject) => {
             const source = new SSE(API_ENDPOINTS.CHAT_COMPLETIONS, {
               headers: {
                 'Content-Type': 'application/json',
                 'New-Api-User': String(userId || 0),
+                ...(accessToken
+                  ? { Authorization: `Bearer ${accessToken}` }
+                  : {}),
               },
               method: 'POST',
               payload: JSON.stringify({

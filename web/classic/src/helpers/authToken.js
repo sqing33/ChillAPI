@@ -51,6 +51,24 @@ export function getAccessToken() {
   return parseStored()?.access_token || '';
 }
 
+/**
+ * 拿一个未过期的 access token：临近过期时先静默刷新。
+ * 给不走 axios 拦截器的原生 fetch / SSE 调用用（操练场 /pg 接口）。
+ */
+export async function getFreshAccessToken() {
+  const auth = parseStored();
+  const token = auth?.access_token || '';
+  if (auth?.access_expires_at && isExpiring(auth)) {
+    try {
+      const refreshed = await refreshAccessToken();
+      if (refreshed?.access_token) return refreshed.access_token;
+    } catch (error) {
+      // 刷新失败时退回当前 token，由后端决定是否仍然有效
+    }
+  }
+  return token;
+}
+
 export function saveAuthBundle(data) {
   if (!data?.access_token) return;
   const bundle = {
