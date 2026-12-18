@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +25,16 @@ var hotBuckets sync.Map
 // seriesSchema is a stable client cache/schema marker. Do not change it when
 // hiding fields or making response-only privacy hardening changes.
 const seriesSchema = "dbcd0a3c01b55203"
+
+// tokenKeySeparator 分隔令牌聚合键里的 id 与名称。令牌名可能为空或含任意字符，
+// 用不可能出现在名称里的控制字符做分隔，输出时再按第一个分隔符切回两个字段。
+const tokenKeySeparator = "\x00"
+
+func splitTokenKey(key string) (int, string) {
+	idText, name, _ := strings.Cut(key, tokenKeySeparator)
+	id, _ := strconv.Atoi(idText)
+	return id, name
+}
 
 // MaxRecentModels bounds the historical lookups made by one summary request.
 const MaxRecentModels = 50
@@ -57,9 +69,16 @@ func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr 
 	if generationMs <= 0 {
 		generationMs = latencyMs
 	}
+	channelName := ""
+	if info.ChannelMeta != nil {
+		channelName = info.ChannelMeta.ChannelName
+	}
 	Record(Sample{
 		Model:        info.OriginModelName,
 		Group:        info.UsingGroup,
+		ChannelName:  channelName,
+		TokenId:      info.TokenId,
+		TokenName:    info.TokenName,
 		LatencyMs:    latencyMs,
 		TtftMs:       ttftMs,
 		HasTtft:      hasTtft,
@@ -130,14 +149,20 @@ func Record(sample Sample) {
 	if sample.Group == "" {
 		sample.Group = "default"
 	}
+	if sample.ChannelName == "" {
+		sample.ChannelName = UnknownChannelName
+	}
 	if sample.LatencyMs < 0 {
 		sample.LatencyMs = 0
 	}
 
 	key := bucketKey{
-		model:    sample.Model,
-		group:    sample.Group,
-		bucketTs: bucketStart(time.Now().Unix()),
+		model:     sample.Model,
+		group:     sample.Group,
+		channel:   sample.ChannelName,
+		tokenId:   sample.TokenId,
+		tokenName: sample.TokenName,
+		bucketTs:  bucketStart(time.Now().Unix()),
 	}
 	actual, _ := hotBuckets.LoadOrStore(key, &atomicBucket{})
 	actual.(*atomicBucket).add(sample)
@@ -172,10 +197,17 @@ func Query(params QueryParams) (QueryResult, error) {
 				continue
 			}
 		}
+		channel := row.ChannelName
+		if channel == "" {
+			channel = UnknownChannelName
+		}
 		mergeCounters(merged, bucketKey{
-			model:    row.ModelName,
-			group:    row.Group,
-			bucketTs: row.BucketTs,
+			model:     row.ModelName,
+			group:     row.Group,
+			channel:   channel,
+			tokenId:   row.TokenId,
+			tokenName: row.TokenName,
+			bucketTs:  row.BucketTs,
 		}, counters{
 			requestCount:   row.RequestCount,
 			successCount:   row.SuccessCount,
@@ -206,7 +238,134 @@ func Query(params QueryParams) (QueryResult, error) {
 
 	result := buildQueryResult(params.Model, merged)
 	result.WindowStart, result.WindowEnd = startTs, endTs
+	attachConcurrencyToResult(&result, startTs, endTs)
 	return result, nil
+}
+
+// concurrencyAgg 汇总一个维度（分组或渠道）在单个时间桶上的并发采样。
+type concurrencyAgg struct {
+	max int
+	sum int
+	cnt int
+}
+
+func addConcurrencyAgg(target map[string]map[int64]*concurrencyAgg, name string, ts int64, row model.PerfConcurrency) {
+	buckets, ok := target[name]
+	if !ok {
+		buckets = map[int64]*concurrencyAgg{}
+		target[name] = buckets
+	}
+	item, ok := buckets[ts]
+	if !ok {
+		item = &concurrencyAgg{}
+		buckets[ts] = item
+	}
+	if row.MaxConcurrency > item.max {
+		item.max = row.MaxConcurrency
+	}
+	item.sum += row.SumConcurrency
+	item.cnt += row.SampleCount
+}
+
+// addTokenConcurrencyAgg 汇总单个令牌在某个时间桶上的并发采样。
+// 令牌粒度的行按渠道分别落库，读取时要求「该令牌的总并发」，
+// 所以峰值取各渠道峰值之和（同一时刻不同渠道各自有峰值）。
+func addTokenConcurrencyAgg(target map[int]map[int64]*concurrencyAgg, tokenId int, ts int64, row model.PerfConcurrency) {
+	buckets, ok := target[tokenId]
+	if !ok {
+		buckets = map[int64]*concurrencyAgg{}
+		target[tokenId] = buckets
+	}
+	item, ok := buckets[ts]
+	if !ok {
+		item = &concurrencyAgg{}
+		buckets[ts] = item
+	}
+	item.max += row.MaxConcurrency
+	item.sum += row.SumConcurrency
+	item.cnt += row.SampleCount
+}
+
+// concurrencyStats 从聚合结果算出峰值与均值。
+func concurrencyStats(buckets map[int64]*concurrencyAgg) (int, float64) {
+	if len(buckets) == 0 {
+		return 0, 0
+	}
+	maxValue, sumValue, countValue := 0, 0, 0
+	for _, item := range buckets {
+		if item.max > maxValue {
+			maxValue = item.max
+		}
+		sumValue += item.sum
+		countValue += item.cnt
+	}
+	avgValue := float64(maxValue)
+	if countValue > 0 {
+		avgValue = float64(sumValue) / float64(countValue)
+	}
+	return maxValue, avgValue
+}
+
+// applyConcurrencySeries 把并发采样对齐到已有的 series 时间轴上。
+// series 来自请求聚合，并发采样可能缺桶（该桶没有进行中的请求），缺桶补 0。
+func applyConcurrencySeries(series []BucketPoint, buckets map[int64]*concurrencyAgg) {
+	for i := range series {
+		item, ok := buckets[series[i].Ts]
+		if !ok {
+			continue
+		}
+		series[i].MaxConcurrency = item.max
+		if item.cnt > 0 {
+			series[i].AvgConcurrency = float64(item.sum) / float64(item.cnt)
+		} else {
+			series[i].AvgConcurrency = float64(item.max)
+		}
+	}
+}
+
+// attachConcurrencyToResult 把并发采样按分组/渠道/令牌注入查询结果。
+// 并发数据存在独立的 perf_concurrency 表里，与请求聚合的 merged 无关，
+// 因此单独映射一遍，避免改动 buildQueryResult 的聚合路径。
+//
+// 该表同时存两种粒度：channel_name 非空的是渠道行，token_id > 0 的是令牌行。
+// 令牌行跨渠道求和后写入 Tokens，渠道行写入 Groups/Channels，互不干扰。
+func attachConcurrencyToResult(result *QueryResult, startTs int64, endTs int64) {
+	rows, err := model.GetPerfConcurrencies(result.ModelName, "", startTs, endTs)
+	if err != nil || len(rows) == 0 {
+		return
+	}
+
+	byGroup := map[string]map[int64]*concurrencyAgg{}
+	byChannel := map[string]map[int64]*concurrencyAgg{}
+	byToken := map[int]map[int64]*concurrencyAgg{}
+	for _, row := range rows {
+		if row.TokenId > 0 {
+			addTokenConcurrencyAgg(byToken, row.TokenId, row.BucketTs, row)
+			continue
+		}
+		channel := row.ChannelName
+		if channel == "" {
+			channel = UnknownChannelName
+		}
+		addConcurrencyAgg(byGroup, row.Group, row.BucketTs, row)
+		addConcurrencyAgg(byChannel, channel, row.BucketTs, row)
+	}
+
+	for i := range result.Groups {
+		buckets := byGroup[result.Groups[i].Group]
+		result.Groups[i].MaxConcurrency, result.Groups[i].AvgConcurrency = concurrencyStats(buckets)
+		applyConcurrencySeries(result.Groups[i].Series, buckets)
+	}
+	for i := range result.Channels {
+		buckets := byChannel[result.Channels[i].Channel]
+		result.Channels[i].MaxConcurrency, result.Channels[i].AvgConcurrency = concurrencyStats(buckets)
+		applyConcurrencySeries(result.Channels[i].Series, buckets)
+	}
+	for i := range result.Tokens {
+		buckets := byToken[result.Tokens[i].TokenId]
+		result.Tokens[i].MaxConcurrency, result.Tokens[i].AvgConcurrency = concurrencyStats(buckets)
+		applyConcurrencySeries(result.Tokens[i].Series, buckets)
+	}
 }
 
 func QuerySummaryAll(hours int, groups []string, recentModels ...string) (SummaryAllResult, error) {
@@ -461,15 +620,19 @@ func mergeCounters(merged map[bucketKey]counters, key bucketKey, value counters)
 
 func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResult {
 	groupBuckets := map[string]map[int64]counters{}
+	channelBuckets := map[string]map[int64]counters{}
+	tokenBuckets := map[string]map[int64]counters{}
 	modelBuckets := map[string]map[int64]counters{}
 	for key, value := range merged {
 		if value.requestCount == 0 {
 			continue
 		}
-		if _, ok := groupBuckets[key.group]; !ok {
-			groupBuckets[key.group] = map[int64]counters{}
-		}
-		groupBuckets[key.group][key.bucketTs] = value
+		mergeModelBucket(groupBuckets, key.group, key.bucketTs, value)
+		mergeModelBucket(channelBuckets, key.channel, key.bucketTs, value)
+		// token_id 为 0 表示改动前的历史数据，统一归入「未知令牌」。
+		// 令牌可能被改名，所以聚合键要带上名称，否则改名前后的行会分成两行。
+		tokenKey := strconv.Itoa(key.tokenId) + tokenKeySeparator + key.tokenName
+		mergeModelBucket(tokenBuckets, tokenKey, key.bucketTs, value)
 		mergeModelBucket(modelBuckets, modelName, key.bucketTs, value)
 	}
 
@@ -482,28 +645,7 @@ func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResu
 	all := counters{}
 	results := make([]GroupResult, 0, len(groups))
 	for _, group := range groups {
-		buckets := groupBuckets[group]
-		timestamps := make([]int64, 0, len(buckets))
-		for ts := range buckets {
-			timestamps = append(timestamps, ts)
-		}
-		sort.Slice(timestamps, func(i, j int) bool {
-			return timestamps[i] < timestamps[j]
-		})
-
-		total := counters{}
-		series := make([]BucketPoint, 0, len(timestamps))
-		for _, ts := range timestamps {
-			value := buckets[ts]
-			total.requestCount += value.requestCount
-			total.successCount += value.successCount
-			total.totalLatencyMs += value.totalLatencyMs
-			total.ttftSumMs += value.ttftSumMs
-			total.ttftCount += value.ttftCount
-			total.outputTokens += value.outputTokens
-			total.generationMs += value.generationMs
-			series = append(series, bucketPoint(ts, value))
-		}
+		total, series := aggregateBuckets(groupBuckets[group])
 		all.requestCount += total.requestCount
 		all.successCount += total.successCount
 		all.totalLatencyMs += total.totalLatencyMs
@@ -512,6 +654,51 @@ func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResu
 
 		results = append(results, GroupResult{
 			Group:        group,
+			AvgTtftMs:    avg(total.ttftSumMs, total.ttftCount),
+			AvgLatencyMs: avg(total.totalLatencyMs, total.requestCount),
+			SuccessRate:  successRate(total),
+			AvgTps:       avgTps(total),
+			Series:       series,
+		})
+	}
+
+	channels := make([]string, 0, len(channelBuckets))
+	for channel := range channelBuckets {
+		channels = append(channels, channel)
+	}
+	sort.Strings(channels)
+	channelResults := make([]ChannelResult, 0, len(channels))
+	for _, channel := range channels {
+		total, series := aggregateBuckets(channelBuckets[channel])
+		channelResults = append(channelResults, ChannelResult{
+			Channel:      channel,
+			AvgTtftMs:    avg(total.ttftSumMs, total.ttftCount),
+			AvgLatencyMs: avg(total.totalLatencyMs, total.requestCount),
+			SuccessRate:  successRate(total),
+			AvgTps:       avgTps(total),
+			Series:       series,
+		})
+	}
+
+	tokenKeys := make([]string, 0, len(tokenBuckets))
+	for key := range tokenBuckets {
+		tokenKeys = append(tokenKeys, key)
+	}
+	sort.Slice(tokenKeys, func(i, j int) bool {
+		idLeft, _ := splitTokenKey(tokenKeys[i])
+		idRight, _ := splitTokenKey(tokenKeys[j])
+		if idLeft != idRight {
+			return idLeft < idRight
+		}
+		return tokenKeys[i] < tokenKeys[j]
+	})
+	tokenResults := make([]TokenResult, 0, len(tokenKeys))
+	for _, key := range tokenKeys {
+		total, series := aggregateBuckets(tokenBuckets[key])
+		tokenId, tokenName := splitTokenKey(key)
+		tokenResults = append(tokenResults, TokenResult{
+			TokenId:      tokenId,
+			TokenName:    tokenName,
 			AvgTtftMs:    avg(total.ttftSumMs, total.ttftCount),
 			AvgLatencyMs: avg(total.totalLatencyMs, total.requestCount),
 			SuccessRate:  successRate(total),
@@ -534,7 +721,34 @@ func buildQueryResult(modelName string, merged map[bucketKey]counters) QueryResu
 		Summary:      summarize(all),
 		Series:       modelSeries,
 		Groups:       results,
+		Channels:     channelResults,
+		Tokens:       tokenResults,
 	}
+}
+
+func aggregateBuckets(buckets map[int64]counters) (counters, []BucketPoint) {
+	timestamps := make([]int64, 0, len(buckets))
+	for ts := range buckets {
+		timestamps = append(timestamps, ts)
+	}
+	sort.Slice(timestamps, func(i, j int) bool {
+		return timestamps[i] < timestamps[j]
+	})
+
+	total := counters{}
+	series := make([]BucketPoint, 0, len(timestamps))
+	for _, ts := range timestamps {
+		value := buckets[ts]
+		total.requestCount += value.requestCount
+		total.successCount += value.successCount
+		total.totalLatencyMs += value.totalLatencyMs
+		total.ttftSumMs += value.ttftSumMs
+		total.ttftCount += value.ttftCount
+		total.outputTokens += value.outputTokens
+		total.generationMs += value.generationMs
+		series = append(series, bucketPoint(ts, value))
+	}
+	return total, series
 }
 
 // summarize returns nil when nothing was sampled, so clients can show
@@ -628,5 +842,5 @@ func mergeRedisActiveBuckets(merged map[bucketKey]counters, params QueryParams, 
 }
 
 func redisBucketKey(key bucketKey) string {
-	return fmt.Sprintf("perf:%s:%s:%d", key.model, key.group, key.bucketTs)
+	return fmt.Sprintf("perf:%s:%s:%s:%d", key.model, key.group, key.channel, key.bucketTs)
 }

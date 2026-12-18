@@ -140,7 +140,7 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	RecordTaskResult(&model.Task{Status: model.TaskStatusSuccess, FinishTime: now}, nil)
 
 	assert.Equal(t, map[bucketKey]counters{
-		{model: "video-model", group: "a"}: {
+		{model: "video-model", group: "a", channel: UnknownChannelName}: {
 			requestCount:   2,
 			successCount:   1,
 			totalLatencyMs: 180000,
@@ -162,7 +162,7 @@ func TestRecordImmediateTaskResultSamplesSuccessOnly(t *testing.T) {
 
 	merged := mergedHotBuckets()
 	require.Len(t, merged, 1)
-	got := merged[bucketKey{model: "image-model", group: "a"}]
+	got := merged[bucketKey{model: "image-model", group: "a", channel: UnknownChannelName}]
 	assert.GreaterOrEqual(t, got.totalLatencyMs, int64(2000))
 	assert.Equal(t, counters{
 		requestCount:   1,
