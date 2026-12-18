@@ -450,6 +450,12 @@ func UpdateOption(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
+	case "console_setting.dashboard_chart_tabs":
+		err = console_setting.ValidateDashboardChartTabs(option.Value.(string))
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	}
 	if model.IsPasskeyDomainOption(option.Key) {
 		change, updateErr := model.UpdatePasskeyDomainOptions(map[string]string{option.Key: option.Value.(string)}, false, "")

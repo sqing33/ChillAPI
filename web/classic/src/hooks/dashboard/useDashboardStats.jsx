@@ -105,6 +105,9 @@ export const useDashboardStats = (
       {
         title: createSectionTitle(Zap, t('资源消耗')),
         color: 'bg-yellow-50',
+        // 统计额度/统计Tokens/缓存读取/缓存写入 共 4 项，排成 2×2 两行，
+        // 与其它三张卡的两行高度对齐。
+        columns: 2,
         items: [
           {
             title: t('统计额度'),

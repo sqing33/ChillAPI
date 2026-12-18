@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useEffect, useState } from 'react';
 import { Card, Spin } from '@douyinfe/semi-ui';
 import SettingsGeneral from '../../pages/Setting/Operation/SettingsGeneral';
+import SettingsDashboardCharts from '../../pages/Setting/Operation/SettingsDashboardCharts';
 import SettingsHeaderNavModules from '../../pages/Setting/Operation/SettingsHeaderNavModules';
 import SettingsSidebarModulesAdmin from '../../pages/Setting/Operation/SettingsSidebarModulesAdmin';
 import SettingsSensitiveWords from '../../pages/Setting/Operation/SettingsSensitiveWords';
@@ -86,6 +87,9 @@ const OperationSetting = () => {
 
     /* 令牌设置 */
     'token_setting.max_user_tokens': 1000,
+
+    /* 数据看板：模型数据分析展示的图表 */
+    'console_setting.dashboard_chart_tabs': '',
   });
 
   let [loading, setLoading] = useState(false);
@@ -129,6 +133,10 @@ const OperationSetting = () => {
       <Spin spinning={loading} size='large'>
         {/* 个性化设置与通用设置（组件内部各自一张独立卡片） */}
         <SettingsGeneral options={inputs} refresh={onRefresh} />
+        {/* 数据看板：模型数据分析区域展示哪些图表 */}
+        <div style={{ marginTop: '10px' }}>
+          <SettingsDashboardCharts options={inputs} refresh={onRefresh} />
+        </div>
         {/* 顶栏模块管理 */}
         <div style={{ marginTop: '10px' }}>
           <SettingsHeaderNavModules options={inputs} refresh={onRefresh} />

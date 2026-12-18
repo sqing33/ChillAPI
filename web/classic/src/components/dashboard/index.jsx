@@ -201,6 +201,7 @@ const Dashboard = () => {
           <ChartsPanel
             activeChartTab={dashboardData.activeChartTab}
             setActiveChartTab={dashboardData.setActiveChartTab}
+            visibleChartTabs={dashboardData.dashboardChartTabs}
             spec_line={dashboardCharts.spec_line}
             spec_tokens_bar={dashboardCharts.spec_tokens_bar}
             spec_tokens_pie={dashboardCharts.spec_tokens_pie}

@@ -22,7 +22,10 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { API, isAdmin, showError, timestamp2string } from '../../helpers';
 import { getDefaultTime, getInitialTimestamp } from '../../helpers/dashboard';
-import { TIME_OPTIONS } from '../../constants/dashboard.constants';
+import {
+  TIME_OPTIONS,
+  resolveDashboardChartTabs,
+} from '../../constants/dashboard.constants';
 import { useIsMobile } from '../common/useIsMobile';
 import { useMinimumLoadingTime } from '../common/useMinimumLoadingTime';
 
@@ -94,6 +97,12 @@ export const useDashboardData = (userState, userDispatch, statusState) => {
 
   const hasApiInfoPanel = apiInfoEnabled;
   const hasInfoPanels = announcementsEnabled || faqEnabled || uptimeEnabled;
+
+  // 模型数据分析区域要展示的图表；后台「运营设置」未配置时使用默认列表。
+  const dashboardChartTabs = useMemo(
+    () => resolveDashboardChartTabs(statusState?.status?.dashboard_chart_tabs),
+    [statusState?.status?.dashboard_chart_tabs],
+  );
 
   // ========== Memoized Values ==========
   const timeOptions = useMemo(
@@ -287,6 +296,15 @@ export const useDashboardData = (userState, userDispatch, statusState) => {
 
   // ========== Effects ==========
   useEffect(() => {
+    if (
+      dashboardChartTabs.length > 0 &&
+      !dashboardChartTabs.includes(activeChartTab)
+    ) {
+      setActiveChartTab(dashboardChartTabs[0]);
+    }
+  }, [dashboardChartTabs, activeChartTab]);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       setGreetingVisible(true);
     }, 100);
@@ -328,6 +346,7 @@ export const useDashboardData = (userState, userDispatch, statusState) => {
     // 图表状态
     activeChartTab,
     setActiveChartTab,
+    dashboardChartTabs,
 
     // 趋势数据
     trendData,

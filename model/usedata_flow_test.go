@@ -136,8 +136,8 @@ func TestGetTokenQuotaDataAggregatesByTokenAndScopesByUser(t *testing.T) {
 	truncateTables(t)
 	require.NoError(t, DB.Create(&User{Id: 1, Username: "alice", AffCode: "alice"}).Error)
 	require.NoError(t, DB.Create(&User{Id: 2, Username: "bob", AffCode: "bob"}).Error)
-	require.NoError(t, DB.Create(&Token{Id: 11, UserId: 1, Key: "sk-primary", Name: "primary"}).Error)
-	require.NoError(t, DB.Create(&Token{Id: 22, UserId: 2, Key: "sk-backup", Name: "backup"}).Error)
+	require.NoError(t, DB.Create(&Token{Id: 11, UserId: 1, Key: "sk-primary", Name: "primary", TokenGroup: "mac"}).Error)
+	require.NoError(t, DB.Create(&Token{Id: 22, UserId: 2, Key: "sk-backup", Name: "backup", TokenGroup: "win"}).Error)
 	// 用量数据的生命周期比令牌长：令牌被删除后，历史行仍要能显示名称。
 	require.NoError(t, DB.Delete(&Token{Id: 11}).Error)
 
@@ -197,22 +197,22 @@ func TestGetTokenQuotaDataAggregatesByTokenAndScopesByUser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []*TokenQuotaData{
 		{TokenID: 0, Count: 9, Quota: 999, TokenUsed: 90},
-		{TokenID: 11, TokenName: "primary", OwnerName: "alice", Count: 3, Quota: 150, TokenUsed: 60},
-		{TokenID: 22, TokenName: "backup", OwnerName: "bob", Count: 3, Quota: 70, TokenUsed: 30},
+		{TokenID: 11, TokenName: "primary", TokenGroup: "mac", OwnerName: "alice", Count: 3, Quota: 150, TokenUsed: 60},
+		{TokenID: 22, TokenName: "backup", TokenGroup: "win", OwnerName: "bob", Count: 3, Quota: 70, TokenUsed: 30},
 	}, allRows)
 
 	aliceRows, err := GetTokenQuotaData(900, 2000, "alice", 0)
 	require.NoError(t, err)
 	require.Equal(t, []*TokenQuotaData{
 		{TokenID: 0, Count: 9, Quota: 999, TokenUsed: 90},
-		{TokenID: 11, TokenName: "primary", OwnerName: "alice", Count: 3, Quota: 150, TokenUsed: 60},
+		{TokenID: 11, TokenName: "primary", TokenGroup: "mac", OwnerName: "alice", Count: 3, Quota: 150, TokenUsed: 60},
 	}, aliceRows)
 
 	// 普通用户只能看到自己的令牌：传入 userID 时忽略 username。
 	selfRows, err := GetTokenQuotaData(900, 2000, "alice", 2)
 	require.NoError(t, err)
 	require.Equal(t, []*TokenQuotaData{
-		{TokenID: 22, TokenName: "backup", OwnerName: "bob", Count: 3, Quota: 70, TokenUsed: 30},
+		{TokenID: 22, TokenName: "backup", TokenGroup: "win", OwnerName: "bob", Count: 3, Quota: 70, TokenUsed: 30},
 	}, selfRows)
 }
 

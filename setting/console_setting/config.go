@@ -11,6 +11,9 @@ type ConsoleSetting struct {
 	UptimeKumaEnabled    bool   `json:"uptime_kuma_enabled"`   // 是否启用 Uptime Kuma 面板
 	AnnouncementsEnabled bool   `json:"announcements_enabled"` // 是否启用系统公告面板
 	FAQEnabled           bool   `json:"faq_enabled"`           // 是否启用常见问答面板
+	// DashboardChartTabs 是数据看板「模型数据分析」区域展示的图表 tab 列表
+	// （JSON 字符串数组，如 ["7","8","9","1"]）。空串表示使用默认展示项。
+	DashboardChartTabs string `json:"dashboard_chart_tabs"`
 }
 
 // 默认配置

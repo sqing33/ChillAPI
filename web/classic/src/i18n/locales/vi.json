@@ -5783,5 +5783,10 @@
   "高级自定义配置不是合法的 JSON": "",
   "高级自定义配置必须是 JSON 对象": "",
   "高级自定义配置（JSON）": "",
-  "缓存命中率": "Tỷ lệ trúng bộ nhớ đệm"
+  "缓存命中率": "Tỷ lệ trúng bộ nhớ đệm",
+  "模型数据分析图表": "Biểu đồ phân tích mô hình",
+  "勾选要在模型数据分析区域展示的图表": "Chọn biểu đồ hiển thị trong khu vực phân tích mô hình",
+  "保存图表设置": "Lưu cài đặt biểu đồ",
+  "暂无可展示的图表": "Không có biểu đồ để hiển thị",
+  "仅管理员可见": "Chỉ quản trị viên"
 }

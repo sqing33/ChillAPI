@@ -113,6 +113,8 @@ func GetStatus(c *gin.Context) {
 		"uptime_kuma_enabled":   cs.UptimeKumaEnabled,
 		"announcements_enabled": cs.AnnouncementsEnabled,
 		"faq_enabled":           cs.FAQEnabled,
+		// 数据看板「模型数据分析」展示的图表 tab 列表
+		"dashboard_chart_tabs": console_setting.GetDashboardChartTabs(),
 
 		// 模块管理配置
 		"HeaderNavModules":    common.OptionMap["HeaderNavModules"],

@@ -491,7 +491,7 @@ export const useDashboardCharts = (
     },
     label: {
       visible: true,
-      // 扇区按原始额度成比例，这里只负责把数值格式化成金额。
+      // 扇区按原始额度成比例，标签统一保留 2 位小数，避免长数字被截断成省略号。
       formatMethod: (value, datum) => renderQuota(datum['rawQuota'] || 0, 2),
     },
     tooltip: {
@@ -499,7 +499,7 @@ export const useDashboardCharts = (
         content: [
           {
             key: (datum) => datum['type'],
-            value: (datum) => renderQuota(datum['rawQuota'] || 0, 4),
+            value: (datum) => renderQuota(datum['rawQuota'] || 0, 2),
           },
         ],
       },
@@ -962,22 +962,26 @@ export const useDashboardCharts = (
   );
 
   // ========== 令牌维度图表数据处理 ==========
-  // 令牌名不保证唯一（同一用户可以建同名令牌），所以同名时并上归属用户名，
-  // 仍然撞名的再加序号，保证每个令牌各自成扇区而不是被图例合并。
+  // 令牌名不保证唯一（同一用户可以建同名令牌），图例优先把令牌标签显示出来，
+  // 同名但标签不同的令牌自然可区分；没有标签时才退回归属用户名，仍然撞名
+  // 才加序号，保证每个令牌各自成扇区而不是被图例合并。
   const updateTokenChartData = useCallback(
     (data) => {
       const usedLabels = new Set();
       const labels = data.map((item) => {
         const tokenId = item.token_id || 0;
+        const tokenGroup = (item.token_group || '').trim();
         let base;
         if (tokenId === 0) {
           base = t('未知令牌');
         } else if (!item.token_name) {
           base = `#${tokenId}`;
+        } else if (tokenGroup) {
+          base = `${item.token_name}（${tokenGroup}）`;
+        } else if (item.owner_name) {
+          base = `${item.token_name}（${item.owner_name}）`;
         } else {
-          base = item.owner_name
-            ? `${item.token_name}（${item.owner_name}）`
-            : item.token_name;
+          base = item.token_name;
         }
         let label = base;
         let suffix = 2;

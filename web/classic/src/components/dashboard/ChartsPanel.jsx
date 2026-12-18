@@ -17,14 +17,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Card, Tabs, TabPane } from '@douyinfe/semi-ui';
+import React, { useEffect, useMemo } from 'react';
+import { Card, Tabs, TabPane, Typography } from '@douyinfe/semi-ui';
 import { PieChart } from 'lucide-react';
 import { VChart } from '@visactor/react-vchart';
+import {
+  DASHBOARD_CHART_TABS,
+  DEFAULT_DASHBOARD_CHART_TABS,
+} from '../../constants/dashboard.constants';
+
+const { Text } = Typography;
 
 const ChartsPanel = ({
   activeChartTab,
   setActiveChartTab,
+  visibleChartTabs,
   spec_line,
   spec_tokens_bar,
   spec_tokens_pie,
@@ -40,6 +47,40 @@ const ChartsPanel = ({
   FLEX_CENTER_GAP2,
   t,
 }) => {
+  const allowedKeys = visibleChartTabs ?? DEFAULT_DASHBOARD_CHART_TABS;
+  const visibleTabs = useMemo(
+    () =>
+      DASHBOARD_CHART_TABS.filter(
+        (tab) =>
+          allowedKeys.includes(tab.key) && (!tab.adminOnly || isAdminUser),
+      ),
+    [allowedKeys, isAdminUser],
+  );
+
+  useEffect(() => {
+    if (
+      visibleTabs.length > 0 &&
+      !visibleTabs.some((tab) => tab.key === activeChartTab)
+    ) {
+      setActiveChartTab(visibleTabs[0].key);
+    }
+  }, [visibleTabs, activeChartTab, setActiveChartTab]);
+
+  const specByTab = {
+    1: spec_line,
+    7: spec_tokens_bar,
+    8: spec_tokens_pie,
+    9: spec_token_pie,
+    2: spec_model_line,
+    3: spec_pie,
+    4: spec_rank_bar,
+    5: spec_user_rank,
+    6: spec_user_trend,
+  };
+  const activeSpec = visibleTabs.some((tab) => tab.key === activeChartTab)
+    ? specByTab[activeChartTab]
+    : null;
+
   return (
     <Card
       {...CARD_PROPS}
@@ -50,102 +91,40 @@ const ChartsPanel = ({
             <PieChart size={16} />
             {t('模型数据分析')}
           </div>
-          <Tabs
-            className='dashboard-chart-tabs'
-            type='slash'
-            activeKey={activeChartTab}
-            onChange={setActiveChartTab}
-          >
-            <TabPane tab={<span>{t('消耗量')}</span>} itemKey='7' />
-            <TabPane tab={<span>{t('消耗量占比')}</span>} itemKey='8' />
-            <TabPane tab={<span>{t('令牌消耗占比')}</span>} itemKey='9' />
-            <TabPane tab={<span>{t('消耗分布')}</span>} itemKey='1' />
-            <TabPane tab={<span>{t('调用趋势')}</span>} itemKey='2' />
-            <TabPane tab={<span>{t('调用次数分布')}</span>} itemKey='3' />
-            <TabPane tab={<span>{t('调用次数排行')}</span>} itemKey='4' />
-            {isAdminUser && (
-              <TabPane tab={<span>{t('用户消耗排行')}</span>} itemKey='5' />
-            )}
-            {isAdminUser && (
-              <TabPane tab={<span>{t('用户消耗趋势')}</span>} itemKey='6' />
-            )}
-          </Tabs>
+          {visibleTabs.length > 0 && (
+            <Tabs
+              className='dashboard-chart-tabs'
+              type='slash'
+              activeKey={activeChartTab}
+              onChange={setActiveChartTab}
+            >
+              {visibleTabs.map((tab) => (
+                <TabPane
+                  key={tab.key}
+                  tab={<span>{t(tab.label)}</span>}
+                  itemKey={tab.key}
+                />
+              ))}
+            </Tabs>
+          )}
         </div>
       }
       bodyStyle={{ padding: 0 }}
     >
       <div className='dashboard-chart-surface h-96 p-2'>
-        {activeChartTab === '1' && (
+        {activeSpec ? (
           <VChart
             className='dashboard-vchart'
             style={{ background: 'transparent' }}
-            spec={spec_line}
+            spec={activeSpec}
             option={CHART_CONFIG}
           />
-        )}
-        {activeChartTab === '7' && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_tokens_bar}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '8' && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_tokens_pie}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '9' && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_token_pie}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '2' && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_model_line}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '3' && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_pie}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '4' && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_rank_bar}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '5' && isAdminUser && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_user_rank}
-            option={CHART_CONFIG}
-          />
-        )}
-        {activeChartTab === '6' && isAdminUser && (
-          <VChart
-            className='dashboard-vchart'
-            style={{ background: 'transparent' }}
-            spec={spec_user_trend}
-            option={CHART_CONFIG}
-          />
+        ) : (
+          visibleTabs.length === 0 && (
+            <div className='flex h-full items-center justify-center'>
+              <Text type='secondary'>{t('暂无可展示的图表')}</Text>
+            </div>
+          )
         )}
       </div>
     </Card>

@@ -213,8 +213,8 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			sqlDB, err := db.DB()
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-			require.NoError(t, db.Migrator().DropTable(&model.PerfMetric{}))
-			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
+			require.NoError(t, db.Migrator().DropTable(&model.PerfMetric{}, &model.PerfConcurrency{}))
+			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}, &model.PerfConcurrency{}))
 			versionQuery := "SELECT version()"
 			if dialect.name == "sqlite" {
 				versionQuery = "SELECT sqlite_version()"
@@ -235,6 +235,15 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 				require.NoError(t, model.UpsertPerfMetric(&row))
 			}
 			groups := []string{"a", "b"}
+			// 并发采样落在独立表：同一模型跨渠道按桶汇总出总并发峰值/均值。
+			require.NoError(t, model.UpsertPerfConcurrency(&model.PerfConcurrency{
+				ModelName: "test-model", Group: "a", ChannelName: "c1", BucketTs: hour,
+				MaxConcurrency: 2, SumConcurrency: 6, SampleCount: 3,
+			}))
+			require.NoError(t, model.UpsertPerfConcurrency(&model.PerfConcurrency{
+				ModelName: "test-model", Group: "a", ChannelName: "c2", BucketTs: hour,
+				MaxConcurrency: 3, SumConcurrency: 4, SampleCount: 2,
+			}))
 
 			RecordRelayResult(context.Background(), &relaycommon.RelayInfo{OriginModelName: "test-model", UsingGroup: "b", StartTime: now}, types.InitOpenAIError("unknown", 400))
 			businessRejected, err := QuerySummaryAll(24, groups)
@@ -261,6 +270,10 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			require.Len(t, summary.Models, 1)
 			assert.Equal(t, 99.01, summary.Models[0].SuccessRate)
 			assert.Equal(t, 99.01, summary.Models[0].RecentSuccessSeries[0].SuccessRate)
+			assert.Equal(t, 5, summary.Models[0].MaxConcurrency)
+			assert.InDelta(t, 2.0, summary.Models[0].AvgConcurrency, 0.001)
+			require.Len(t, summary.Models[0].RecentConcurrencySeries, 1)
+			assert.Equal(t, ConcurrencyPoint{Ts: hour, MaxConcurrency: 5, AvgConcurrency: 2}, summary.Models[0].RecentConcurrencySeries[0])
 			encoded, err := common.Marshal(summary)
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), "request_count")

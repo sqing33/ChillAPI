@@ -36,6 +36,42 @@ export const FLEX_CENTER_GAP2 = 'flex items-center gap-2';
 
 export const ILLUSTRATION_SIZE = { width: 96, height: 96 };
 
+// ========== 模型数据分析图表 ==========
+// key 与 ChartsPanel 的 itemKey、后端的 dashboard_chart_tabs 配置保持一致。
+export const DASHBOARD_CHART_TABS = [
+  { key: '7', label: '消耗量' },
+  { key: '8', label: '消耗量占比' },
+  { key: '9', label: '令牌消耗占比' },
+  { key: '1', label: '消耗分布' },
+  { key: '2', label: '调用趋势' },
+  { key: '3', label: '调用次数分布' },
+  { key: '4', label: '调用次数排行' },
+  { key: '5', label: '用户消耗排行', adminOnly: true },
+  { key: '6', label: '用户消耗趋势', adminOnly: true },
+];
+
+// 默认隐藏「调用趋势 / 调用次数分布 / 调用次数排行」，其余保持展示。
+export const DEFAULT_DASHBOARD_CHART_TABS = ['7', '8', '9', '1', '5', '6'];
+
+// resolveDashboardChartTabs 接受 /api/status 返回的数组或 /api/option/ 返回的
+// JSON 字符串，过滤未知 key 并按 DASHBOARD_CHART_TABS 的顺序返回生效列表。
+export const resolveDashboardChartTabs = (raw) => {
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return [...DEFAULT_DASHBOARD_CHART_TABS];
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      return [...DEFAULT_DASHBOARD_CHART_TABS];
+    }
+  }
+  if (!Array.isArray(parsed)) return [...DEFAULT_DASHBOARD_CHART_TABS];
+  const wanted = new Set(parsed);
+  return DASHBOARD_CHART_TABS.map((tab) => tab.key).filter((key) =>
+    wanted.has(key),
+  );
+};
+
 // ========== 时间相关常量 ==========
 export const TIME_OPTIONS = [
   { label: '小时', value: 'hour' },

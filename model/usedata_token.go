@@ -4,6 +4,9 @@ package model
 type TokenQuotaData struct {
 	TokenID   int    `json:"token_id" gorm:"column:token_id"`
 	TokenName string `json:"token_name" gorm:"-"`
+	// TokenGroup 是用户给令牌打的标签。同名令牌可以靠标签区分，前端图例用它
+	// 代替旧的 #2/#3 序号；令牌没有标签时为空。
+	TokenGroup string `json:"token_group" gorm:"-"`
 	// OwnerName 是令牌归属的用户名。管理员不带用户名筛选时，同名令牌可能分属
 	// 不同用户，前端靠它区分；用户已删除时为空。
 	OwnerName string `json:"owner_name" gorm:"-"`
@@ -46,6 +49,7 @@ func GetTokenQuotaData(startTime int64, endTime int64, username string, userID i
 	for _, row := range rows {
 		if ownership, ok := ownerships[row.TokenID]; ok {
 			row.TokenName = ownership.Name
+			row.TokenGroup = ownership.TokenGroup
 			row.OwnerName = ownership.OwnerName
 		}
 	}

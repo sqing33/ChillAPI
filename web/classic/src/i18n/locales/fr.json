@@ -5284,5 +5284,10 @@
   "高级自定义配置不是合法的 JSON": "",
   "高级自定义配置必须是 JSON 对象": "",
   "高级自定义配置（JSON）": "",
-  "缓存命中率": "Taux de hits du cache"
+  "缓存命中率": "Taux de hits du cache",
+  "模型数据分析图表": "Graphiques d'analyse des modèles",
+  "勾选要在模型数据分析区域展示的图表": "Sélectionnez les graphiques à afficher dans la zone d'analyse des modèles",
+  "保存图表设置": "Enregistrer les paramètres des graphiques",
+  "暂无可展示的图表": "Aucun graphique à afficher",
+  "仅管理员可见": "Administrateurs uniquement"
 }

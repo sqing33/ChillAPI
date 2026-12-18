@@ -324,13 +324,27 @@ func QuerySummaryAll(hours int, groups []string, recentModels ...string) (Summar
 		if total.generationMs > 0 {
 			avgTps = float64(total.outputTokens) / (float64(total.generationMs) / 1000.0)
 		}
+		concurrencySeries := concurrencySeriesForModel(name, startTs, endTs)
+		maxConcurrency, avgConcurrency := 0, 0.0
+		for _, point := range concurrencySeries {
+			if point.MaxConcurrency > maxConcurrency {
+				maxConcurrency = point.MaxConcurrency
+			}
+			avgConcurrency += point.AvgConcurrency
+		}
+		if len(concurrencySeries) > 0 {
+			avgConcurrency /= float64(len(concurrencySeries))
+		}
 		models = append(models, ModelSummary{
-			ModelName:           name,
-			AvgLatencyMs:        avgLatency,
-			SuccessRate:         math.Round(successRate*100) / 100,
-			AvgTps:              math.Round(avgTps*100) / 100,
-			RecentSuccessSeries: recentSuccessSeries(modelBuckets[name]),
-			RequestCount:        total.requestCount,
+			ModelName:               name,
+			AvgLatencyMs:            avgLatency,
+			SuccessRate:             math.Round(successRate*100) / 100,
+			AvgTps:                  math.Round(avgTps*100) / 100,
+			RecentSuccessSeries:     recentSuccessSeries(modelBuckets[name]),
+			RecentConcurrencySeries: concurrencySeries,
+			MaxConcurrency:          maxConcurrency,
+			AvgConcurrency:          avgConcurrency,
+			RequestCount:            total.requestCount,
 		})
 	}
 	sort.Slice(models, func(i, j int) bool {
